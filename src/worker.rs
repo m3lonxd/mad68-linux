@@ -258,7 +258,11 @@ fn try_connect(
                 board: spec.name.into(),
                 product_id: format!("0x{:04x}", spec.product_id),
                 path: iface.path.clone(),
-                message: format!("{} için udev okuma/yazma izni gerekli.", iface.path),
+                message: format!(
+                    "{} için okuma/yazma izni yok ({}).",
+                    iface.path,
+                    crate::hidraw::PERMISSION_HINT
+                ),
                 ..Default::default()
             },
         );

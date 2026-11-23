@@ -2,7 +2,6 @@
 //! Shares identical achromatic obsidian tokens, animated pill toggles, monospace hex/codes,
 //! and strict <= 2.5% mint accent discipline with the Performans tab.
 
-use std::process::Command;
 use std::time::Instant;
 
 use egui::{Color32, CornerRadius, FontId, Frame, Margin, Pos2, Sense, Stroke, Ui, Vec2};
@@ -1628,7 +1627,7 @@ pub fn draw_profiles_tab(
         studio_card(&mut cols[1], |ui| {
             ui.set_min_height(ui.available_height());
             ui.label(
-                egui::RichText::new("Görünüm & Linux Sistem")
+                egui::RichText::new("Görünüm & Sistem")
                     .size(13.5)
                     .strong()
                     .color(TEXT_PRIMARY),
@@ -1645,7 +1644,7 @@ pub fn draw_profiles_tab(
 
             subtle_divider(ui);
             ui.label(
-                egui::RichText::new("HID Aygıt & udev İzin Durumu")
+                egui::RichText::new(HID_STATUS_TITLE)
                     .size(11.5)
                     .color(TEXT_MUTED),
             );
@@ -1669,16 +1668,62 @@ pub fn draw_profiles_tab(
                 if ui.button("İzinleri Yenile").clicked() {
                     t.refresh_udev();
                 }
+                #[cfg(target_os = "linux")]
                 if primary_studio_button(ui, "udev Kuralını Kur (pkexec)") {
-                    let script = "/home/omarchy/.gemini/antigravity/scratch/mad68-rs/udev/install_udev.sh";
-                    match Command::new("pkexec").arg(script).status() {
-                        Ok(st) if st.success() => *toast = "udev kuralı kuruldu!".into(),
-                        Ok(_) => *toast = "udev kurulumu iptal edildi veya yetki hatası.".into(),
-                        Err(e) => *toast = format!("pkexec çalıştırılamadı: {e}"),
-                    }
+                    *toast = match install_udev_rule() {
+                        Ok(true) => "udev kuralı kuruldu!".into(),
+                        Ok(false) => "udev kurulumu iptal edildi veya yetki hatası.".into(),
+                        Err(e) => e,
+                    };
                     t.refresh_udev();
                 }
             });
         });
     });
+}
+
+#[cfg(target_os = "linux")]
+const HID_STATUS_TITLE: &str = "HID Aygıt & udev İzin Durumu";
+#[cfg(not(target_os = "linux"))]
+const HID_STATUS_TITLE: &str = "HID Aygıt Durumu";
+
+/// Installs the bundled udev rule via pkexec.
+///
+/// The rule and installer are embedded in the binary, so this works no matter
+/// where the app was built or copied to. They are staged in a fresh 0700
+/// directory owned by the user (so nobody else can swap them before root runs
+/// them) and removed afterwards. Returns `Ok(false)` if the user cancelled.
+#[cfg(target_os = "linux")]
+fn install_udev_rule() -> Result<bool, String> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::process::Command;
+
+    const RULES: &str = include_str!("../../udev/68-mad68he.rules");
+    const SCRIPT: &str = include_str!("../../udev/install_udev.sh");
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("mad68-udev-{}-{nonce}", std::process::id()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| format!("Geçici klasör oluşturulamadı: {e}"))?;
+
+    let result = (|| {
+        let script = dir.join("install_udev.sh");
+        std::fs::write(dir.join("68-mad68he.rules"), RULES)
+            .and_then(|_| std::fs::write(&script, SCRIPT))
+            .and_then(|_| std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)))
+            .map_err(|e| format!("udev dosyaları hazırlanamadı: {e}"))?;
+        Command::new("pkexec")
+            .arg("/bin/bash")
+            .arg(&script)
+            .status()
+            .map(|st| st.success())
+            .map_err(|e| format!("pkexec çalıştırılamadı: {e}"))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
 }

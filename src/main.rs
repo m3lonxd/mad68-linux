@@ -1,4 +1,10 @@
-//! MAD68 HE Studio — Native Rust Linux Configurator (eframe + pure-Linux /dev/hidraw).
+//! MAD68 HE Studio — native cross-platform configurator (eframe/egui).
+//!
+//! HID transport: `/dev/hidraw` on Linux, `hidapi` on Windows and macOS.
+
+// Release builds on Windows are GUI apps (no console window); `--probe`
+// re-attaches to the parent console so its output is still visible.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod device;
 mod devices;
@@ -19,12 +25,16 @@ fn run_probe() -> i32 {
     println!("=== MAD68 HE Studio v{} (Rust) Donanım Taraması ===", env!("CARGO_PKG_VERSION"));
     let ifaces = enumerate_hidraw(Some(VENDOR_ID));
     if ifaces.is_empty() {
-        eprintln!("HATA: VID 0x{VENDOR_ID:04X} için hidraw aygıtı bulunamadı.");
+        eprintln!("HATA: VID 0x{VENDOR_ID:04X} için HID aygıtı bulunamadı.");
         return 1;
     }
 
     for d in &ifaces {
-        let perm = if d.accessible { "OK (R/W)" } else { "İZİN YOK (udev gerekli)" };
+        let perm = if d.accessible {
+            "OK (R/W)".to_string()
+        } else {
+            format!("İZİN YOK ({})", hidraw::PERMISSION_HINT)
+        };
         println!(
             "  {}: VID=0x{:04X} PID=0x{:04X} iface={} usage_page=0x{:04X} usage=0x{:02X} report_id={} [{}] ({})",
             d.path,
@@ -94,8 +104,24 @@ fn run_dump_json() -> i32 {
     }
 }
 
+/// Windows GUI-subsystem builds have no console; attach to the launching
+/// terminal (if any) so CLI modes can print.
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    // SAFETY: plain Win32 call with a constant argument; failure (no parent
+    // console) is harmless and simply leaves output detached.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(windows)]
+    if args.iter().any(|a| a == "--probe" || a == "--dump-json") {
+        attach_parent_console();
+    }
     if args.iter().any(|a| a == "--probe") {
         std::process::exit(run_probe());
     }
@@ -195,7 +221,8 @@ mod tests {
         assert_eq!(label(0x7702), "M2");
 
         let mut raw = vec![0u8; 4 * 5 * 15 * 2];
-        let off = ((0 * 5 + 2) * 15 + 1) * 2;
+        let (layer, row, col) = (0usize, 2usize, 1usize);
+        let off = ((layer * 5 + row) * 15 + col) * 2;
         raw[off..off + 2].copy_from_slice(&0x0004u16.to_be_bytes());
         let grid = decode_keymap(&raw, 0, 5, 15);
         assert_eq!(grid[2][1], 0x0004);

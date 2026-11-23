@@ -88,9 +88,24 @@ const fn def_rows() -> usize { 5 }
 const fn def_cols() -> usize { 15 }
 const fn def_layers() -> usize { 4 }
 
+/// Per-platform settings directory.
+///
+/// * Linux: `~/.config/mad68-linux` (kept for existing installs)
+/// * Windows: `%APPDATA%\MAD68 HE Studio`
+/// * macOS: `~/Library/Application Support/MAD68 HE Studio`
 pub fn config_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(home).join(".config").join("mad68-linux")
+    let env_dir = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from);
+    #[cfg(windows)]
+    let base = env_dir("APPDATA").map(|d| d.join("MAD68 HE Studio"));
+    #[cfg(target_os = "macos")]
+    let base = env_dir("HOME").map(|h| {
+        h.join("Library")
+            .join("Application Support")
+            .join("MAD68 HE Studio")
+    });
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let base = env_dir("HOME").map(|h| h.join(".config").join("mad68-linux"));
+    base.unwrap_or_else(|| std::env::temp_dir().join("mad68-studio"))
 }
 
 pub fn profiles_dir() -> PathBuf {

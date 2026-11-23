@@ -24,6 +24,11 @@ use crate::ui::theme::{
 use crate::ui::travel_graph::TravelGraph;
 use crate::worker::{ConnectionInfo, DeviceHandle, WorkerCmd, WorkerEvent};
 
+#[cfg(target_os = "linux")]
+const PERMISSION_BADGE: &str = "İzin Gerekli (udev)";
+#[cfg(not(target_os = "linux"))]
+const PERMISSION_BADGE: &str = "İzin Gerekli";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveTab {
     Lighting,
@@ -269,7 +274,7 @@ impl eframe::App for Mad68App {
                                     ACCENT_MINT,
                                 )
                             } else if self.conn.permission_denied {
-                                ("İzin Gerekli (udev)".into(), ACCENT_ERR)
+                                (PERMISSION_BADGE.into(), ACCENT_ERR)
                             } else {
                                 ("Bağlı Değil".into(), ACCENT_WARN)
                             };
