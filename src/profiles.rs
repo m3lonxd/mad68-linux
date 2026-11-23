@@ -26,6 +26,9 @@ pub struct AppSettings {
     /// Switched off automatically if the board drops off USB right after a boost.
     #[serde(default = "default_true")]
     pub hw_overdrive: bool,
+    /// Most recently picked colours, newest first.
+    #[serde(default)]
+    pub recent_colours: Vec<[u8; 3]>,
 }
 
 const fn default_true() -> bool {
@@ -40,6 +43,7 @@ impl Default for AppSettings {
             show_lanyard: true,
             brightness_ui: None,
             hw_overdrive: true,
+            recent_colours: Vec::new(),
         }
     }
 }

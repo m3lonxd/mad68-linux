@@ -11,6 +11,9 @@ use crate::features::{
     AdvancedKey, BoxLight, Dks, DksAction, KeyboardFeature, LightInfo, MacroStep, TapDance,
 };
 use crate::hidraw::enumerate_hidraw;
+use crate::ui::color_picker::{
+    colour_unused_hint, push_recent, studio_color_picker, ColorPickerState,
+};
 use crate::keycodes::{basic_key_options, label as keycode_label, picker_categories};
 use crate::profiles::{
     capture_from_state, delete_profile, list_profiles, load_profile, profiles_dir, save_profile,
@@ -34,6 +37,7 @@ pub struct TabsUiState {
     pub brightness: f32,
     /// Mirrors `AppSettings::hw_overdrive`.
     pub hw_overdrive: bool,
+    pub picker: ColorPickerState,
     pub speed: f32,
     pub color: [u8; 3],
     pub box_mode: u8,
@@ -86,6 +90,7 @@ impl Default for TabsUiState {
             last_nonzero_effect: 5,
             brightness: BRIGHTNESS_MAX as f32,
             hw_overdrive: true,
+            picker: ColorPickerState::default(),
             speed: 128.0,
             color: [44, 224, 127],
             box_mode: 0,
@@ -595,61 +600,7 @@ pub fn draw_lighting_tab(
                 });
             });
 
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.add_sized(
-                    Vec2::new(64.0, 20.0),
-                    egui::Label::new(
-                        egui::RichText::new("Renk")
-                            .size(12.0)
-                            .color(TEXT_SECONDARY),
-                    )
-                    .selectable(false),
-                );
-                if ui.color_edit_button_srgb(&mut t.color).changed() {
-                    queue_light_debounced(t, state);
-                }
-                for hx in [
-                    [255, 255, 255],
-                    [44, 224, 127],
-                    [255, 42, 60],
-                    [255, 136, 0],
-                    [255, 230, 0],
-                    [0, 212, 255],
-                    [41, 121, 255],
-                    [168, 85, 247],
-                    [255, 51, 204],
-                ] {
-                    let c = Color32::from_rgb(hx[0], hx[1], hx[2]);
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(19.0), Sense::click());
-                    if t.color == hx {
-                        ui.painter().circle_stroke(
-                            r.center(),
-                            9.0,
-                            Stroke::new(1.5_f32, TEXT_PRIMARY),
-                        );
-                    } else if resp.hovered() {
-                        ui.painter().circle_stroke(
-                            r.center(),
-                            8.8,
-                            Stroke::new(1.1_f32, ACCENT_MINT_RING),
-                        );
-                    }
-                    ui.painter().circle_filled(r.center(), 7.2, c);
-                    if resp.clicked() {
-                        t.color = hx;
-                        push_light_now(t, state, cmds);
-                    }
-                }
-                ui.add_space(4.0);
-                studio_pill_tag(
-                    ui,
-                    &format!("#{:02X}{:02X}{:02X}", t.color[0], t.color[1], t.color[2]),
-                    false,
-                    true,
-                );
-            });
-
+            ui.add_space(6.0);
             subtle_divider(ui);
 
             let mut full_power = !settings.calibrated_led_gain;
@@ -695,7 +646,7 @@ pub fn draw_lighting_tab(
 
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("Tuş Boyama")
+                    egui::RichText::new("Renk & Tuş Boyama")
                         .size(13.5)
                         .strong()
                         .color(TEXT_PRIMARY),
@@ -709,7 +660,31 @@ pub fn draw_lighting_tab(
                     );
                 });
             });
-            ui.add_space(10.0);
+            let effect_uses_colour = effect_meta(t.effect_id).is_some_and(|m| m.has_color);
+            if !effect_uses_colour {
+                colour_unused_hint(ui);
+            }
+            ui.add_space(8.0);
+
+            let picked = studio_color_picker(
+                ui,
+                &mut t.picker,
+                &mut t.color,
+                &settings.recent_colours,
+                r_card_w,
+            );
+            if picked.changed && effect_uses_colour {
+                queue_light_debounced(t, state);
+            }
+            if picked.committed {
+                if effect_uses_colour {
+                    push_light_now(t, state, cmds);
+                }
+                push_recent(&mut settings.recent_colours, t.color);
+                crate::profiles::save_settings(settings);
+            }
+
+            subtle_divider(ui);
 
             let ensure_custom_mode = |t: &mut TabsUiState, state: &mut BoardState, cmds: &mut Vec<WorkerCmd>| {
                 if t.effect_id != 1 || state.light.is_none_or(|l| l.effect != 1) {
