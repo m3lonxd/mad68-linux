@@ -209,13 +209,16 @@ pub fn find_config_interface(
     product_id: Option<u16>,
     require_accessible: bool,
 ) -> Result<HidrawInterface, HidrawError> {
-    let all_vendor = enumerate_hidraw(Some(VENDOR_ID));
-    if all_vendor.iter().any(|d| devices::is_bootloader_pid(d.product_id)) {
-        return Err(HidrawError::NotFound(
-            "Klavye BOOTLOADER modunda — normal moda dönmek için USB kablosunu çıkarıp takın."
-                .into(),
-        ));
-    }
+    select_config_interface(enumerate_hidraw(Some(VENDOR_ID)), product_id, require_accessible)
+}
+
+/// Picks the VIA raw-HID interface (0xFF60/0x61) from the enumerated vendor nodes.
+pub fn select_config_interface(
+    all_vendor: Vec<HidrawInterface>,
+    product_id: Option<u16>,
+    require_accessible: bool,
+) -> Result<HidrawInterface, HidrawError> {
+    let in_bootloader = all_vendor.iter().any(|d| devices::is_bootloader_pid(d.product_id));
 
     let candidate = all_vendor.into_iter().find(|d| {
         d.usage_page == Some(USAGE_PAGE)
@@ -227,10 +230,27 @@ pub fn find_config_interface(
     });
 
     let Some(iface) = candidate else {
+        // Only blame bootloader mode when no normal-mode keyboard is available.
+        if in_bootloader {
+            return Err(HidrawError::NotFound(
+                "Klavye BOOTLOADER modunda — normal moda dönmek için USB kablosunu çıkarıp takın."
+                    .into(),
+            ));
+        }
         return Err(HidrawError::NotFound(format!(
             "0x{VENDOR_ID:04X} için 0x{USAGE_PAGE:04X}/0x{USAGE:02X} arayüzü bulunamadı. Klavye bağlı mı?"
         )));
     };
+
+    // The VIA framing puts the command byte first; on a numbered-report interface
+    // the kernel would consume it as the report ID and the firmware would get a
+    // shifted packet. Refuse instead of sending malformed (possibly write) commands.
+    if iface.has_report_id {
+        return Err(HidrawError::Io(format!(
+            "{} report ID kullanıyor; bu yapılandırma arayüzü desteklenmiyor.",
+            iface.path
+        )));
+    }
 
     if require_accessible && !iface.accessible {
         return Err(HidrawError::PermissionDenied(format!(
@@ -268,7 +288,7 @@ impl HidrawDevice {
             return Err(HidrawError::Io(format!("{path} açılamadı: {err}")));
         }
 
-        let mut dev = Self {
+        let dev = Self {
             fd,
             has_report_id,
             path: path.to_string(),
@@ -277,9 +297,11 @@ impl HidrawDevice {
         Ok(dev)
     }
 
-    pub fn drain(&mut self) {
+    /// Discards input reports already queued (late replies to timed-out requests,
+    /// unsolicited data-reporting frames) so the next request cannot match them.
+    pub fn drain(&self) {
         let mut buf = [0u8; 64];
-        for _ in 0..16 {
+        for _ in 0..64 {
             let mut pfd = libc::pollfd {
                 fd: self.fd,
                 events: libc::POLLIN,

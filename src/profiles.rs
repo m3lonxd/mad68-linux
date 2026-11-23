@@ -68,10 +68,11 @@ pub struct ProfileDoc {
     pub box_light: Option<BoxLight>,
     pub dead_band: Option<DeadBand>,
     pub feature: Option<KeyboardFeature>,
+    /// `None` = not captured (read failed or field absent); left untouched on apply.
     #[serde(default)]
-    pub game_mode: u8,
+    pub game_mode: Option<u8>,
     #[serde(default)]
-    pub bottom_optimize: u8,
+    pub bottom_optimize: Option<u8>,
     #[serde(default)]
     pub layers: Vec<Vec<Vec<u16>>>,
     #[serde(default)]
@@ -213,6 +214,12 @@ pub fn delete_profile(name: &str) -> Result<(), String> {
 
 pub fn capture_from_state(name: &str, state: &BoardState) -> Result<ProfileDoc, String> {
     let safe = sanitize_name(name)?;
+    if state.path.is_empty() {
+        return Err("Klavye bağlı değil: kaydedilecek gerçek cihaz durumu yok.".into());
+    }
+    // Only persist what was actually read from the device. Fields whose read failed
+    // hold UI fallback values in BoardState and must never be written back.
+    let caps = &state.capabilities;
     Ok(ProfileDoc {
         name: safe,
         board: state.board.clone(),
@@ -220,28 +227,47 @@ pub fn capture_from_state(name: &str, state: &BoardState) -> Result<ProfileDoc, 
         rows: state.rows,
         cols: state.cols,
         matrix_layers: state.matrix_layers,
-        actuation: state.actuation.clone(),
-        rapid_trigger: state.rapid_trigger.clone(),
-        key_colors: state.key_colors.clone(),
-        light: state.light,
-        box_light: state.box_light,
-        dead_band: state.dead_band,
-        feature: state.feature,
-        game_mode: state.game_mode,
-        bottom_optimize: state.bottom_optimize,
-        layers: state.layers.clone(),
-        advanced_keys: state.advanced_keys.clone(),
-        dks: state.dks.clone(),
-        tap_dance: state.tap_dance.clone(),
-        macros: state.macros.clone(),
+        actuation: if caps.actuation { state.actuation.clone() } else { Vec::new() },
+        rapid_trigger: if caps.rapid_trigger { state.rapid_trigger.clone() } else { Vec::new() },
+        key_colors: if caps.key_colors { state.key_colors.clone() } else { Vec::new() },
+        light: if caps.light { state.light } else { None },
+        box_light: if caps.box_light { state.box_light } else { None },
+        dead_band: if caps.dead_band { state.dead_band } else { None },
+        feature: if caps.feature { state.feature } else { None },
+        game_mode: caps.game_mode.then_some(state.game_mode),
+        bottom_optimize: caps.bottom_optimize.then_some(state.bottom_optimize),
+        layers: if caps.keymap { state.layers.clone() } else { Vec::new() },
+        advanced_keys: if caps.advanced_keys { state.advanced_keys.clone() } else { Vec::new() },
+        dks: if caps.dks { state.dks.clone() } else { Vec::new() },
+        tap_dance: if caps.tap_dance { state.tap_dance.clone() } else { Vec::new() },
+        macros: if caps.macros { state.macros.clone() } else { Vec::new() },
     })
 }
 
+/// Rejects a profile captured on a board with a different key matrix: per-key
+/// vectors are indexed `row * cols + col`, so a 5x14 profile on a 5x15 board
+/// would shift every row.
+pub fn check_profile_compat(doc: &ProfileDoc, rows: usize, cols: usize) -> Result<(), String> {
+    if doc.rows != rows || doc.cols != cols {
+        return Err(format!(
+            "Profil {}x{} matris için kaydedilmiş ({}), bağlı kart {rows}x{cols}. Uygulanmadı.",
+            doc.rows,
+            doc.cols,
+            if doc.board.is_empty() { "bilinmeyen kart" } else { doc.board.as_str() },
+        ));
+    }
+    Ok(())
+}
+
+/// Applies a profile. Actuation / Rapid Trigger failures abort with `Err`; failures
+/// in the remaining sections are collected and returned so the caller can report
+/// a partial apply instead of claiming success.
 pub fn apply_profile_to_device(
     kb: &Mad68,
     doc: &ProfileDoc,
     commit_flash: bool,
-) -> Result<(), Mad68Error> {
+) -> Result<Vec<String>, Mad68Error> {
+    check_profile_compat(doc, kb.matrix_rows(), kb.matrix_cols()).map_err(Mad68Error::Protocol)?;
     let flash_op = if commit_flash { FlashOp::EraseAndWrite } else { FlashOp::Normal };
     let total = kb.total_keys();
     let cols = kb.matrix_cols();
@@ -250,6 +276,12 @@ pub fn apply_profile_to_device(
             v.clamp(min_mm, FULL_TRAVEL_MM)
         } else {
             default
+        }
+    };
+    let mut failed: Vec<String> = Vec::new();
+    let mut note = |what: &str, res: Result<(), Mad68Error>| {
+        if let Err(e) = res {
+            failed.push(format!("{what}: {e}"));
         }
     };
 
@@ -285,33 +317,40 @@ pub fn apply_profile_to_device(
         let cols_vec: Vec<[u8; 3]> = (0..total)
             .map(|i| doc.key_colors.get(i).copied().unwrap_or([0, 0, 0]))
             .collect();
-        let _ = kb.write_all_key_colors(&cols_vec);
+        note("Tuş renkleri", kb.write_all_key_colors(&cols_vec));
     }
 
     if let Some(mut light) = doc.light {
         light.brightness = light.brightness.min(BRIGHTNESS_MAX);
-        let _ = kb.write_light_info(light);
+        note("RGB efekti", kb.write_light_info(light));
     }
     if let Some(mut box_l) = doc.box_light {
         box_l.brightness = box_l.brightness.min(BRIGHTNESS_MAX);
-        let _ = kb.write_box_light(box_l);
+        note("Kasa ışığı", kb.write_box_light(box_l));
     }
     if let Some(mut db) = doc.dead_band {
         db.top_mm = clamp_travel(db.top_mm, 0.0, 0.0);
         db.bottom_mm = clamp_travel(db.bottom_mm, 0.0, 0.0);
-        let _ = kb.write_dead_band(db);
+        note("Dead Band", kb.write_dead_band(db));
     }
     if let Some(feat) = doc.feature {
-        let _ = kb.write_feature(feat);
+        note("Donanım bayrakları", kb.write_feature(feat));
     }
-    let _ = kb.write_game_mode(doc.game_mode);
-    let _ = kb.write_bottom_optimize(doc.bottom_optimize);
+    if let Some(gm) = doc.game_mode {
+        note("Oyun modu", kb.write_game_mode(gm));
+    }
+    if let Some(bo) = doc.bottom_optimize {
+        note("Alt optimizasyon", kb.write_bottom_optimize(bo));
+    }
 
-    if doc.layers.len() == kb.spec.layers {
+    if !doc.layers.is_empty() {
         let want_bytes = keymap_size(kb.matrix_rows(), kb.matrix_cols(), kb.spec.layers);
         let mut buf = Vec::with_capacity(want_bytes);
-        let mut valid = true;
+        let mut valid = doc.layers.len() == kb.spec.layers;
         for lyr in &doc.layers {
+            if !valid {
+                break;
+            }
             if lyr.len() != kb.matrix_rows() {
                 valid = false;
                 break;
@@ -330,24 +369,29 @@ pub fn apply_profile_to_device(
             }
         }
         if valid && buf.len() == want_bytes {
-            let _ = kb.write_keymap(&buf);
+            note("Keymap", kb.write_keymap(&buf));
+        } else {
+            note(
+                "Keymap",
+                Err(Mad68Error::Protocol("profil katman boyutu kartla eşleşmiyor, atlandı".into())),
+            );
         }
     }
 
     for ak in &doc.advanced_keys {
-        let _ = kb.write_advanced_key(ak);
+        note(&format!("SOCD/RS #{}", ak.index), kb.write_advanced_key(ak));
     }
     for td in &doc.tap_dance {
-        let _ = kb.write_tap_dance(*td);
+        note(&format!("Tap Dance #{}", td.index), kb.write_tap_dance(*td));
     }
     for d in &doc.dks {
-        let _ = kb.write_dks(d);
+        note(&format!("DKS #{}", d.index), kb.write_dks(d));
     }
     if !doc.macros.is_empty() {
-        let _ = kb.write_macro_steps(&doc.macros, true);
+        note("Makrolar", kb.write_macro_steps(&doc.macros, true));
     }
     if commit_flash {
-        let _ = kb.save_lighting();
+        note("RGB kaydı", kb.save_lighting());
     }
-    Ok(())
+    Ok(failed)
 }

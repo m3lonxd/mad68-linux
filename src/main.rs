@@ -125,9 +125,11 @@ mod tests {
         decode_macro, encode_macro, join_macro_buffer, split_macro_buffer, AdvancedKey, BoxLight,
         DeadBand, Dks, DksAction, KeyboardFeature, LightInfo, MacroStep, RapidTrigger, TapDance,
     };
-    use crate::hidraw::parse_top_level_usage;
+    use crate::hidraw::{parse_top_level_usage, select_config_interface, HidrawInterface};
     use crate::keycodes::{decode_keymap, label};
-    use crate::profiles::{capture_from_state, parse_profile_json, sanitize_name, AppSettings};
+    use crate::profiles::{
+        capture_from_state, check_profile_compat, parse_profile_json, sanitize_name, AppSettings,
+    };
     use crate::protocol::{
         build, build_bulk_read, build_bulk_write, build_vendor, decode_rgb, encode_rgb,
         travel_bytes, travel_from_bytes, Cmd, FlashOp, Vendor, BRIGHTNESS_MAX, BULK_FLASH_OP_AT,
@@ -321,7 +323,7 @@ mod tests {
             }]],
             macro_count: 16,
             macro_buffer_size: 512,
-            capabilities: Capabilities::default(),
+            capabilities: all_caps(),
         };
 
         let doc = capture_from_state("  FPS..0.15  ", &state).unwrap();
@@ -462,5 +464,167 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), 21);
+    }
+
+    fn all_caps() -> Capabilities {
+        Capabilities {
+            actuation: true,
+            rapid_trigger: true,
+            light: true,
+            box_light: true,
+            dead_band: true,
+            feature: true,
+            key_colors: true,
+            keymap: true,
+            advanced_keys: true,
+            dks: true,
+            tap_dance: true,
+            macros: true,
+            game_mode: true,
+            bottom_optimize: true,
+        }
+    }
+
+    fn tap(kc: u16) -> MacroStep {
+        MacroStep { kind: "tap".into(), text: String::new(), keycode: kc, delay_ms: 0 }
+    }
+
+    #[test]
+    fn test_macro_ext_keycode_never_emits_terminator() {
+        // Low byte 0x00 used to land a 0x00 terminator inside the macro.
+        for kc in [0x5200u16, 0x0100, 0x7F00, 0xFF00, 0x5221, 0x0101] {
+            let blob = encode_macro(&[tap(kc), MacroStep {
+                kind: "text".into(),
+                text: "ok".into(),
+                keycode: 0,
+                delay_ms: 0,
+            }])
+            .unwrap();
+            assert!(!blob.contains(&0x00), "0x{kc:04X} produced 0x00: {blob:02x?}");
+            assert_eq!(decode_macro(&blob)[0], tap(kc));
+
+            let buf = join_macro_buffer(&[blob.clone(), b"m1".to_vec()], 32).unwrap();
+            let parts = split_macro_buffer(&buf, 2);
+            assert_eq!(parts[0], blob);
+            assert_eq!(parts[1], b"m1");
+        }
+        assert!(encode_macro(&[tap(0)]).is_err(), "KC_NO must be rejected");
+        assert!(encode_macro(&[tap(0xFF01)]).is_err(), "> 0xFF00 is not representable");
+    }
+
+    fn connected_state(caps: Capabilities) -> BoardState {
+        let mut st = BoardState {
+            board: "MAD68 HE RGB".into(),
+            product_id: "0x1058".into(),
+            path: "/dev/hidraw5".into(),
+            rows: 5,
+            cols: 15,
+            matrix_layers: 4,
+            total_keys: 75,
+            form_factor: "65".into(),
+            board_verified: true,
+            protocol_version: Some(9),
+            protocol_version_known: true,
+            writes_allowed: true,
+            populated: vec![true; 75],
+            actuation: vec![2.0; 75],
+            rapid_trigger: Vec::new(),
+            key_colors: vec![[40, 45, 55]; 75],
+            light: None,
+            box_light: None,
+            dead_band: None,
+            feature: None,
+            game_mode: 0,
+            bottom_optimize: 0,
+            layers: Vec::new(),
+            advanced_keys: Vec::new(),
+            dks: Vec::new(),
+            tap_dance: Vec::new(),
+            macros: Vec::new(),
+            macro_count: 0,
+            macro_buffer_size: 0,
+            capabilities: caps,
+        };
+        st.rapid_trigger = (0..75)
+            .map(|i| RapidTrigger {
+                row: (i / 15) as u8,
+                col: (i % 15) as u8,
+                enabled: false,
+                release_mm: 0.30,
+                press_mm: 0.30,
+            })
+            .collect();
+        st
+    }
+
+    #[test]
+    fn test_profile_capture_skips_unread_sections() {
+        // Every read failed: fallback values must not reach the profile.
+        let doc = capture_from_state("x", &connected_state(Capabilities::default())).unwrap();
+        assert!(doc.actuation.is_empty());
+        assert!(doc.rapid_trigger.is_empty());
+        assert!(doc.key_colors.is_empty());
+        assert_eq!(doc.game_mode, None);
+        assert_eq!(doc.bottom_optimize, None);
+
+        let doc = capture_from_state("x", &connected_state(all_caps())).unwrap();
+        assert_eq!(doc.actuation.len(), 75);
+        assert_eq!(doc.game_mode, Some(0));
+
+        // Disconnected placeholder state (no device path) cannot be saved at all.
+        let mut offline = connected_state(all_caps());
+        offline.path.clear();
+        assert!(capture_from_state("x", &offline).is_err());
+    }
+
+    #[test]
+    fn test_profile_compat_and_legacy_json() {
+        let mut doc = capture_from_state("x", &connected_state(all_caps())).unwrap();
+        assert!(check_profile_compat(&doc, 5, 15).is_ok());
+        doc.cols = 14;
+        assert!(check_profile_compat(&doc, 5, 15).is_err());
+
+        // v0.2.0 profiles stored plain numbers; they must still load.
+        let legacy = r#"{"name":"old","light":null,"box_light":null,"dead_band":null,
+            "feature":null,"game_mode":1,"bottom_optimize":0}"#;
+        let parsed = parse_profile_json(legacy).unwrap();
+        assert_eq!(parsed.game_mode, Some(1));
+        assert_eq!(parsed.bottom_optimize, Some(0));
+        assert_eq!((parsed.rows, parsed.cols), (5, 15));
+    }
+
+    fn iface(pid: u16, path: &str, report_id: bool) -> HidrawInterface {
+        HidrawInterface {
+            path: path.into(),
+            vendor_id: 0x373B,
+            product_id: pid,
+            name: String::new(),
+            interface_number: 1,
+            usage_page: Some(0xFF60),
+            usage: Some(0x61),
+            has_report_id: report_id,
+            accessible: true,
+        }
+    }
+
+    #[test]
+    fn test_config_interface_selection() {
+        // A second board in bootloader mode must not hide a normal-mode MAD68.
+        let mut boot = iface(0x2024, "/dev/hidraw1", false);
+        boot.usage_page = None;
+        let picked = select_config_interface(
+            vec![boot.clone(), iface(0x1058, "/dev/hidraw5", false)],
+            None,
+            true,
+        )
+        .unwrap();
+        assert_eq!(picked.path, "/dev/hidraw5");
+
+        let err = select_config_interface(vec![boot], None, true).unwrap_err();
+        assert!(err.to_string().contains("BOOTLOADER"));
+
+        // Numbered-report interfaces would eat the VIA command byte: refuse them.
+        assert!(select_config_interface(vec![iface(0x1058, "/dev/hidraw5", true)], None, true)
+            .is_err());
     }
 }

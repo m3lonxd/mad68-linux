@@ -189,6 +189,33 @@ fn encode_delay(ms: u16) -> [u8; 2] {
     [((clamped % 255) + 1) as u8, ((clamped / 255) + 1) as u8]
 }
 
+/// Vial macro extension keycode encoding (little-endian). A keycode whose low
+/// byte is 0x00 would put the macro terminator inside the buffer, so Vial sends
+/// it as `0xFF00 | high_byte` and the firmware maps any value above 0xFF00 back
+/// to `high_byte << 8`. Keycodes above 0xFF00 are therefore not representable.
+fn encode_ext_keycode(keycode: u16) -> Result<[u8; 2], String> {
+    if keycode > 0xFF00 {
+        return Err(format!(
+            "Makro tuş kodu 0x{keycode:04X} kodlanamaz (0xFF00 üstü ayrılmış)"
+        ));
+    }
+    let wire = if keycode & 0x00FF == 0 {
+        0xFF00 | (keycode >> 8)
+    } else {
+        keycode
+    };
+    Ok(wire.to_le_bytes())
+}
+
+fn decode_ext_keycode(lo: u8, hi: u8) -> u16 {
+    let wire = u16::from_le_bytes([lo, hi]);
+    if wire > 0xFF00 {
+        (wire & 0x00FF) << 8
+    } else {
+        wire
+    }
+}
+
 pub fn decode_macro(data: &[u8]) -> Vec<MacroStep> {
     let mut steps = Vec::new();
     let mut text = String::new();
@@ -243,7 +270,7 @@ pub fn decode_macro(data: &[u8]) -> Vec<MacroStep> {
                     MacroAction::VialMacroExtDown => "down",
                     _ => "up",
                 };
-                let kc = (data[i + 2] as u16) | ((data[i + 3] as u16) << 8);
+                let kc = decode_ext_keycode(data[i + 2], data[i + 3]);
                 steps.push(MacroStep {
                     kind: kind.into(),
                     text: String::new(),
@@ -299,6 +326,11 @@ pub fn encode_macro(steps: &[MacroStep]) -> Result<Vec<u8>, String> {
                 out.extend_from_slice(&encode_delay(s.delay_ms));
             }
             "tap" | "down" | "up" => {
+                if s.keycode == 0 {
+                    return Err(
+                        "Makro tuş adımı KC_NO (0x0000) olamaz; 0x00 makro sonlandırıcısıdır".into(),
+                    );
+                }
                 if s.keycode > 0xFF {
                     let op = match s.kind.as_str() {
                         "tap" => MacroAction::VialMacroExtTap,
@@ -307,8 +339,7 @@ pub fn encode_macro(steps: &[MacroStep]) -> Result<Vec<u8>, String> {
                     };
                     out.push(MACRO_ESCAPE);
                     out.push(op as u8);
-                    out.push((s.keycode & 0xFF) as u8);
-                    out.push(((s.keycode >> 8) & 0xFF) as u8);
+                    out.extend_from_slice(&encode_ext_keycode(s.keycode)?);
                 } else {
                     let op = match s.kind.as_str() {
                         "tap" => MacroAction::SsTapCode,

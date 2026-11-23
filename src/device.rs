@@ -27,6 +27,10 @@ pub const TAP_DANCE_SLOTS: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Capabilities {
+    #[serde(default)]
+    pub actuation: bool,
+    #[serde(default)]
+    pub rapid_trigger: bool,
     pub light: bool,
     pub box_light: bool,
     pub dead_band: bool,
@@ -275,6 +279,9 @@ impl Mad68 {
             .dev
             .as_ref()
             .ok_or_else(|| Mad68Error::Protocol("Cihaz açık değil".into()))?;
+        if expect_reply {
+            dev.drain();
+        }
         dev.write_report(&packet)?;
         if !expect_reply {
             return Ok(None);
@@ -561,8 +568,11 @@ impl Mad68 {
         let rts = self.read_rapid_trigger_bulk()?;
         self.write_actuation_bulk(&act, FlashOp::EraseAndWrite)?;
         self.write_rapid_trigger_bulk(&rts, FlashOp::EraseAndWrite)?;
-        let _ = self.save_lighting();
-        Ok(())
+        self.save_lighting().map_err(|e| {
+            Mad68Error::Protocol(format!(
+                "Tetikleme ve Rapid Trigger flash'a yazıldı, ancak RGB kaydı başarısız: {e}"
+            ))
+        })
     }
 
     // --- Live Telemetry & Calibration ---
@@ -1052,8 +1062,14 @@ impl Mad68 {
     pub fn read_full_state(&mut self) -> BoardState {
         let total = self.total_keys();
         let populated = self.populated_mask();
-        let actuation = self.read_actuation_bulk().unwrap_or_else(|_| vec![2.0; total]);
-        let rapid_trigger = self.read_rapid_trigger_bulk().unwrap_or_else(|_| {
+        // Fallback values below only keep the UI drawable; the matching capability
+        // flag stays false so profile capture never persists them as real data.
+        let actuation_opt = self.read_actuation_bulk().ok();
+        let has_actuation = actuation_opt.is_some();
+        let actuation = actuation_opt.unwrap_or_else(|| vec![2.0; total]);
+        let rapid_trigger_opt = self.read_rapid_trigger_bulk().ok();
+        let has_rapid_trigger = rapid_trigger_opt.is_some();
+        let rapid_trigger = rapid_trigger_opt.unwrap_or_else(|| {
             (0..total)
                 .map(|i| {
                     let (r, c) = self.key_rowcol(i);
@@ -1162,6 +1178,8 @@ impl Mad68 {
             macro_count: macro_cnt,
             macro_buffer_size: macro_buf_sz,
             capabilities: Capabilities {
+                actuation: has_actuation,
+                rapid_trigger: has_rapid_trigger,
                 light: light.is_some(),
                 box_light: box_light.is_some(),
                 dead_band: dead_band.is_some(),

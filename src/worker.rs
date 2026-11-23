@@ -468,10 +468,23 @@ fn handle_cmd(
         }
         WorkerCmd::ApplyProfile { doc, commit_flash } => {
             let name = doc.name.clone();
-            apply_profile_to_device(kb, &doc, commit_flash).map_err(|e| e.to_string())?;
+            let failed =
+                apply_profile_to_device(kb, &doc, commit_flash).map_err(|e| e.to_string())?;
+            let joined = failed.join("; ");
+            if is_disconnect_error(&joined) {
+                return Err(format!("Profil kısmen uygulandı ({name}): {joined}"));
+            }
             let st = kb.read_full_state();
             emit(ev_tx, ctx_arc, WorkerEvent::StateLoaded(Box::new(st)));
-            emit(ev_tx, ctx_arc, WorkerEvent::CommandOk(format!("Profil uygulandı: {name}")));
+            if failed.is_empty() {
+                emit(ev_tx, ctx_arc, WorkerEvent::CommandOk(format!("Profil uygulandı: {name}")));
+            } else {
+                emit(
+                    ev_tx,
+                    ctx_arc,
+                    WorkerEvent::CommandError(format!("Profil kısmen uygulandı ({name}): {joined}")),
+                );
+            }
         }
         WorkerCmd::CommitFlash => {
             kb.commit_to_flash().map_err(|e| e.to_string())?;
@@ -606,9 +619,32 @@ fn run_worker_loop(
         }
 
         if !telemetry_enabled {
-            match cmd_rx.recv() {
+            match cmd_rx.recv_timeout(Duration::from_millis(1000)) {
                 Ok(cmd) => queued_cmd = Some(cmd),
-                Err(_) => {
+                Err(RecvTimeoutError::Timeout) => {
+                    // No traffic while telemetry is off: notice an unplug via the
+                    // hidraw node disappearing instead of waiting for the next command.
+                    let node_gone = kb
+                        .iface
+                        .as_ref()
+                        .is_some_and(|i| !std::path::Path::new(&i.path).exists());
+                    if node_gone {
+                        kb.close();
+                        kb_opt = None;
+                        last_probe = Instant::now();
+                        emit_connection(
+                            &ev_tx,
+                            &ctx_arc,
+                            &mut last_conn,
+                            ConnectionInfo {
+                                connected: false,
+                                message: "Klavye bağlantısı kesildi".into(),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => {
                     kb.close();
                     return;
                 }
