@@ -188,7 +188,8 @@ impl KeyboardWidget {
         if li.effect == 0 {
             return ([0, 0, 0], 0.0);
         }
-        let bri_factor = (li.brightness as f32 / 210.0).clamp(0.22, 1.0);
+        // 210 = vendor ceiling (1.0); hardware boost up to 255 lights the preview a little more.
+        let bri_factor = (li.brightness as f32 / 210.0).clamp(0.22, 255.0 / 210.0);
         let speed_hz = 0.20 + (li.speed as f32 / 255.0) * 1.15;
 
         let (r, g, b) = if li.effect == 1 {

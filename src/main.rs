@@ -471,6 +471,31 @@ mod tests {
     }
 
     #[test]
+    fn test_hw_brightness_overdrive_mapping() {
+        use crate::protocol::{hw_brightness, ui_brightness_from_hw, BRIGHTNESS_UI_MAX};
+        // Normal range is 1:1 regardless of overdrive.
+        assert_eq!(hw_brightness(0.0, true), 0);
+        assert_eq!(hw_brightness(120.0, false), 120);
+        assert_eq!(hw_brightness(210.0, true), 210);
+        // Without overdrive the byte never exceeds the vendor ceiling.
+        assert_eq!(hw_brightness(500.0, false), 210);
+        assert_eq!(hw_brightness(9999.0, false), 210);
+        // With overdrive 500 reaches the full byte, and stays monotonic.
+        assert_eq!(hw_brightness(BRIGHTNESS_UI_MAX as f32, true), 255);
+        assert_eq!(hw_brightness(9999.0, true), 255);
+        let mut prev = 0;
+        for ui in 0..=BRIGHTNESS_UI_MAX {
+            let hw = hw_brightness(ui as f32, true);
+            assert!(hw >= prev);
+            prev = hw;
+        }
+        // Round trip stays within one UI step of the byte's resolution.
+        for hw in 0..=255u8 {
+            assert_eq!(hw_brightness(ui_brightness_from_hw(hw), true), hw);
+        }
+    }
+
+    #[test]
     fn test_brightness_boost_rgb() {
         use crate::protocol::{boost_rgb, BRIGHTNESS_UI_MAX};
         assert_eq!(boost_rgb([10, 20, 30], 0.0), [10, 20, 30]);

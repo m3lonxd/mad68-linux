@@ -107,6 +107,9 @@ pub enum WorkerEvent {
     Telemetry(TelemetryPacket),
     CommandOk(String),
     CommandError(String),
+    /// Result of a boosted (brightness > 210) lighting write, read back from
+    /// the board: `applied` is the brightness byte the firmware actually kept.
+    OverdriveResult { requested: u8, applied: u8 },
 }
 
 pub struct DeviceHandle {
@@ -407,7 +410,20 @@ fn handle_cmd(
         }
         WorkerCmd::SetLightInfo(li) => {
             kb.write_light_info(li).map_err(|e| e.to_string())?;
-            emit(ev_tx, ctx_arc, WorkerEvent::CommandOk("RGB Efekti uygulandı".into()));
+            if li.brightness > crate::protocol::BRIGHTNESS_MAX {
+                // Verify the firmware actually kept the overdriven value.
+                let applied = kb.read_light_info().map_err(|e| e.to_string())?.brightness;
+                emit(
+                    ev_tx,
+                    ctx_arc,
+                    WorkerEvent::OverdriveResult {
+                        requested: li.brightness,
+                        applied,
+                    },
+                );
+            } else {
+                emit(ev_tx, ctx_arc, WorkerEvent::CommandOk("RGB Efekti uygulandı".into()));
+            }
         }
         WorkerCmd::SetKeyColors(cols) => {
             kb.write_all_key_colors(&cols).map_err(|e| e.to_string())?;

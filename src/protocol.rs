@@ -36,9 +36,39 @@ pub const FULL_TRAVEL_MM: f32 = 3.50;
 pub const TRAVEL_UNIT_MM: f32 = 0.01;
 pub const TRAVEL_MAX_RAW: u16 = 0xFFFF;
 
+/// Brightness ceiling used by the vendor's web driver (`BRIGHT_MAX = 0xD2`).
+/// Always used for anything persisted to flash, so the board powers up safe.
 pub const BRIGHTNESS_MAX: u8 = 210;
-/// UI brightness ceiling: 0..=210 hardware PWM, 211..=500 software RGB overdrive.
+/// Highest value the brightness byte can carry (hardware overdrive ceiling).
+pub const BRIGHTNESS_OVERDRIVE_MAX: u8 = 255;
+/// UI brightness ceiling: 0..=210 hardware PWM, 211..=500 boost.
 pub const BRIGHTNESS_UI_MAX: u16 = 500;
+
+/// Maps the 0..=500 UI brightness to the brightness byte sent to the board.
+///
+/// 0..=210 is 1:1. Above that, with `overdrive` the byte rises linearly from
+/// 210 to 255 (real extra LED current); without it the byte stays at 210 and
+/// only [`boost_rgb`] raises the colour channels.
+pub fn hw_brightness(ui_brightness: f32, overdrive: bool) -> u8 {
+    let max_hw = BRIGHTNESS_MAX as f32;
+    let ui = ui_brightness.clamp(0.0, BRIGHTNESS_UI_MAX as f32);
+    if ui <= max_hw || !overdrive {
+        return ui.min(max_hw).round() as u8;
+    }
+    let frac = (ui - max_hw) / (BRIGHTNESS_UI_MAX as f32 - max_hw);
+    let span = (BRIGHTNESS_OVERDRIVE_MAX - BRIGHTNESS_MAX) as f32;
+    (max_hw + frac * span).round().min(BRIGHTNESS_OVERDRIVE_MAX as f32) as u8
+}
+
+/// Inverse of [`hw_brightness`] (with overdrive) for values read back from the board.
+pub fn ui_brightness_from_hw(hw: u8) -> f32 {
+    if hw <= BRIGHTNESS_MAX {
+        return hw as f32;
+    }
+    let span = (BRIGHTNESS_OVERDRIVE_MAX - BRIGHTNESS_MAX) as f32;
+    let frac = (hw - BRIGHTNESS_MAX) as f32 / span;
+    (BRIGHTNESS_MAX as f32 + frac * (BRIGHTNESS_UI_MAX as f32 - BRIGHTNESS_MAX as f32)).round()
+}
 
 /// 0..=210 leaves colour untouched; 211..=500 keeps hardware PWM at 210 and
 /// multiplies RGB channels by 1.0x..2.38x (saturating at 255).

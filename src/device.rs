@@ -1,5 +1,6 @@
 //! High-level DuckBread / MAD68 HE driver with strict read/write/dangerous safety gates.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,9 @@ pub struct Mad68 {
     pub spec: BoardSpec,
     protocol_version: Option<u16>,
     populated_cache: Option<Vec<bool>>,
+    /// Last lighting written this session, so a flash save can store a safe
+    /// (non-overdriven) copy and then restore the live boost.
+    last_light: Cell<Option<LightInfo>>,
 }
 
 impl Mad68 {
@@ -130,6 +134,7 @@ impl Mad68 {
             spec: DEFAULT_BOARD,
             protocol_version: None,
             populated_cache: None,
+            last_light: Cell::new(None),
         }
     }
 
@@ -867,8 +872,25 @@ impl Mad68 {
         Ok(())
     }
 
+    /// Persists lighting to flash. Overdrive (brightness > 210) is never
+    /// persisted: a clamped copy is written and saved, then the live boost is
+    /// restored, so the board always powers up within the vendor's limit.
     pub fn save_lighting(&self) -> Result<(), Mad68Error> {
-        self.vendor_set(Vendor::SaveLamplight, &[])?;
+        let boosted = self
+            .last_light
+            .get()
+            .filter(|li| li.brightness > BRIGHTNESS_MAX);
+        if let Some(li) = boosted {
+            self.write_light_info(LightInfo {
+                brightness: BRIGHTNESS_MAX,
+                ..li
+            })?;
+        }
+        let saved = self.vendor_set(Vendor::SaveLamplight, &[]);
+        if let Some(li) = boosted {
+            self.write_light_info(li)?;
+        }
+        saved?;
         Ok(())
     }
 
@@ -892,8 +914,10 @@ impl Mad68 {
         payload[3] = info.speed;
         let enc = encode_rgb(info.r, info.g, info.b, self.led_gain);
         payload[4..7].copy_from_slice(&enc);
-        payload[7] = info.brightness.min(BRIGHTNESS_MAX);
+        // The caller decides the ceiling (210 normally, up to 255 with boost).
+        payload[7] = info.brightness;
         self.cmd(Cmd::CustomSetValue, &payload)?;
+        self.last_light.set(Some(info));
         Ok(())
     }
 

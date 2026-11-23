@@ -6,6 +6,7 @@ use egui::{
 };
 
 use crate::device::BoardState;
+use crate::protocol::BRIGHTNESS_MAX;
 use crate::devices::DEFAULT_BOARD;
 use crate::features::{DeadBand, RapidTrigger};
 use crate::profiles::{load_settings, save_settings, AppSettings};
@@ -88,6 +89,11 @@ pub struct Mad68App {
     toast_kind: ToastKind,
     confirm_flash_modal: bool,
     worker_telemetry_active: bool,
+    /// When the last boosted (brightness > 210) lighting write was sent.
+    last_overdrive_push: Option<std::time::Instant>,
+    /// Re-send lighting on the next frame (re-apply boost after reconnect, or
+    /// pull an overdriven board back under 210 when boost is off).
+    repush_light: bool,
 }
 
 impl Mad68App {
@@ -124,7 +130,10 @@ impl Mad68App {
             toast_kind: ToastKind::Info,
             confirm_flash_modal: false,
             worker_telemetry_active: telemetry_on,
+            last_overdrive_push: None,
+            repush_light: false,
         };
+        app.tabs_state.hw_overdrive = app.settings.hw_overdrive;
         app.tabs_state.refresh_udev();
         if let Some(b) = app.settings.brightness_ui {
             app.tabs_state.brightness =
@@ -154,12 +163,49 @@ impl Mad68App {
         for ev in self.worker.drain_events() {
             match ev {
                 WorkerEvent::ConnectionChanged(c) => {
+                    let dropped = self.conn.connected && !c.connected;
+                    let after_boost = self
+                        .last_overdrive_push
+                        .is_some_and(|t| t.elapsed() < OVERDRIVE_DROP_WINDOW);
+                    if dropped && after_boost {
+                        // Most likely the extra LED current pulled the board under
+                        // USB's power budget and it reset: back off for good.
+                        self.disable_overdrive(
+                            "Klavye BOOST'tan hemen sonra USB'den düştü (güç sınırı olabilir). Donanım BOOST kapatıldı.",
+                        );
+                    }
                     self.conn = c;
+                }
+                WorkerEvent::OverdriveResult { requested, applied } => {
+                    if let Some(li) = self.state.light.as_mut() {
+                        li.brightness = applied;
+                    }
+                    if applied >= requested {
+                        self.toast = format!("BOOST uygulandı: parlaklık {applied}/255 (üretici sınırı 210)");
+                        self.toast_kind = ToastKind::Ok;
+                    } else if applied <= BRIGHTNESS_MAX {
+                        self.disable_overdrive(
+                            "Klavye 210 üstünü kabul etmiyor (firmware sınırlıyor). Donanım BOOST kapatıldı; BOOST yalnız RGB güçlendirme yapar.",
+                        );
+                    } else {
+                        self.toast = format!("BOOST kısmen uygulandı: klavye en fazla {applied}/255 kabul etti");
+                        self.toast_kind = ToastKind::Ok;
+                    }
                 }
                 WorkerEvent::StateLoaded(st) => {
                     self.state = *st;
                     self.trips_mm.resize(self.state.total_keys, 0.0);
                     self.tabs_state.sync_from_state(&self.state);
+                    if let Some(cur) = self.state.light {
+                        let want = self.tabs_state.build_light_info().brightness;
+                        // The board boots at its saved (<= 210) brightness: re-apply a
+                        // UI boost, or bring an overdriven board back when boost is off.
+                        if cur.brightness != want
+                            && (cur.brightness > BRIGHTNESS_MAX || want > BRIGHTNESS_MAX)
+                        {
+                            self.repush_light = true;
+                        }
+                    }
                     self.sync_perf_for_focus();
                     self.toast = format!("{} durumu yüklendi.", self.state.board);
                     self.toast_kind = ToastKind::Ok;
@@ -786,9 +832,40 @@ impl eframe::App for Mad68App {
             pending_cmds.push(WorkerCmd::SetTelemetryEnabled(want_telem));
         }
 
+        if std::mem::take(&mut self.repush_light) && self.conn.connected {
+            let li = self.tabs_state.build_light_info();
+            self.state.light = Some(li);
+            pending_cmds.push(WorkerCmd::SetLightInfo(li));
+        }
+
         for cmd in pending_cmds {
+            let boosted = match &cmd {
+                WorkerCmd::SetLightInfo(li) => li.brightness > BRIGHTNESS_MAX,
+                WorkerCmd::SetLedGain {
+                    reapply_light: Some(li),
+                    ..
+                } => li.brightness > BRIGHTNESS_MAX,
+                _ => false,
+            };
+            if boosted {
+                self.last_overdrive_push = Some(std::time::Instant::now());
+            }
             self.worker.send(cmd);
         }
+    }
+}
+
+/// A disconnect this soon after a boosted write is treated as a power brown-out.
+const OVERDRIVE_DROP_WINDOW: std::time::Duration = std::time::Duration::from_secs(6);
+
+impl Mad68App {
+    fn disable_overdrive(&mut self, why: &str) {
+        self.settings.hw_overdrive = false;
+        self.tabs_state.hw_overdrive = false;
+        self.last_overdrive_push = None;
+        save_settings(&self.settings);
+        self.toast = why.to_string();
+        self.toast_kind = ToastKind::Err;
     }
 }
 

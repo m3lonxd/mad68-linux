@@ -22,6 +22,14 @@ pub struct AppSettings {
     /// Persisted UI brightness (211..=500 = RGB overdrive); None = follow hardware.
     #[serde(default)]
     pub brightness_ui: Option<u16>,
+    /// Boost above 210 drives the brightness byte up to 255 (real extra light).
+    /// Switched off automatically if the board drops off USB right after a boost.
+    #[serde(default = "default_true")]
+    pub hw_overdrive: bool,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -31,6 +39,7 @@ impl Default for AppSettings {
             telemetry_enabled: true,
             show_lanyard: true,
             brightness_ui: None,
+            hw_overdrive: true,
         }
     }
 }

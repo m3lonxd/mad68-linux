@@ -17,8 +17,8 @@ use crate::profiles::{
     AppSettings, ProfileDoc,
 };
 use crate::protocol::{
-    boost_rgb, effect_meta, is_animated_effect, is_colour_effect, AdvancedKeyMode, BRIGHTNESS_MAX,
-    BRIGHTNESS_UI_MAX, DEFAULT_EFFECT_COLOUR, DEFAULT_EFFECT_SPEED, LIGHT_EFFECTS, VENDOR_ID,
+    boost_rgb, effect_meta, hw_brightness, is_animated_effect, is_colour_effect,
+    ui_brightness_from_hw, AdvancedKeyMode, BRIGHTNESS_MAX, BRIGHTNESS_UI_MAX, DEFAULT_EFFECT_COLOUR, DEFAULT_EFFECT_SPEED, LIGHT_EFFECTS, VENDOR_ID,
 };
 use crate::ui::theme::{
     draw_status_dot, draw_thin_divider, mint_slider, mint_toggle, studio_card, ACCENT_MINT,
@@ -32,6 +32,8 @@ pub struct TabsUiState {
     pub effect_id: u8,
     pub last_nonzero_effect: u8,
     pub brightness: f32,
+    /// Mirrors `AppSettings::hw_overdrive`.
+    pub hw_overdrive: bool,
     pub speed: f32,
     pub color: [u8; 3],
     pub box_mode: u8,
@@ -83,6 +85,7 @@ impl Default for TabsUiState {
             effect_id: 5,
             last_nonzero_effect: 5,
             brightness: BRIGHTNESS_MAX as f32,
+            hw_overdrive: true,
             speed: 128.0,
             color: [44, 224, 127],
             box_mode: 0,
@@ -133,10 +136,14 @@ impl TabsUiState {
             if li.effect != 0 {
                 self.last_nonzero_effect = li.effect;
             }
-            // Keep software overdrive (211..=500) when hardware reports its 210 ceiling.
-            let hw_bri = li.brightness.min(BRIGHTNESS_MAX) as f32;
-            if !(hw_bri >= BRIGHTNESS_MAX as f32 && self.brightness > BRIGHTNESS_MAX as f32) {
-                self.brightness = hw_bri;
+            if li.brightness > BRIGHTNESS_MAX {
+                // Board is running a hardware boost: show where it sits on the 0..=500 scale.
+                self.brightness = ui_brightness_from_hw(li.brightness);
+            } else if !(li.brightness >= BRIGHTNESS_MAX
+                && self.brightness > BRIGHTNESS_MAX as f32)
+            {
+                // Keep a UI boost (211..=500) when the board reports its 210 ceiling.
+                self.brightness = li.brightness as f32;
             }
             self.speed = li.speed.max(1) as f32;
             if li.r != 0 || li.g != 0 || li.b != 0 {
@@ -214,7 +221,7 @@ impl TabsUiState {
             r: boosted[0],
             g: boosted[1],
             b: boosted[2],
-            brightness: self.brightness.round().clamp(0.0, BRIGHTNESS_MAX as f32) as u8,
+            brightness: hw_brightness(self.brightness, self.hw_overdrive),
         }
     }
 
@@ -527,7 +534,11 @@ pub fn draw_lighting_tab(
                     "",
                     slider_w,
                 )
-                .on_hover_text("0–210: donanım parlaklığı · 211–500: RGB kanal güçlendirme (donanım tavanı 210)");
+                .on_hover_text(if t.hw_overdrive {
+                    "0–210: üretici sınırı · 211–500: BOOST — klavyeye 255'e kadar gerçek parlaklık + RGB güçlendirme (flash'a hep 210 kaydedilir)"
+                } else {
+                    "0–210: donanım parlaklığı · 211–500: yalnız RGB kanal güçlendirme (Donanım BOOST kapalı)"
+                });
                 if resp.drag_stopped() || resp.clicked() {
                     push_light_now(t, state, cmds);
                     push_boosted_keys_if_custom(t, state, cmds);
@@ -656,6 +667,23 @@ pub fn draw_lighting_tab(
                         None
                     },
                 });
+            }
+
+            let mut overdrive = settings.hw_overdrive;
+            if toggle_row(ui, &mut overdrive, "Donanım BOOST (210 üstü, en fazla 255)") {
+                settings.hw_overdrive = overdrive;
+                t.hw_overdrive = overdrive;
+                crate::profiles::save_settings(settings);
+                push_light_now(t, state, cmds);
+            }
+            if settings.hw_overdrive {
+                ui.label(
+                    egui::RichText::new(
+                        "Üretici sınırının üstü. Flash'a hep 210 yazılır; klavye USB'den düşerse otomatik kapanır.",
+                    )
+                    .size(10.5)
+                    .color(TEXT_MUTED),
+                );
             }
         });
 

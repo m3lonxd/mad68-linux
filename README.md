@@ -19,6 +19,14 @@ Ayarlar ve profiller: Linux `~/.config/mad68-linux/`, Windows `%APPDATA%\MAD68 H
 - **Switch Performance & Switch Testing**: Radyal kadran, basışla eşzamanlı hareket eden 3B izometrik manyetik Hall-Effect switch, `Dead zone` / `Activation` göstergeleri ve `0.0–3.5 mm` yeşil alan dolgulu canlı sensör osiloskopu.
 - **Tam Donanım Kontrolü**: Tetikleme (`0.10–3.50 mm`), Rapid Trigger, Dead Band, 21 RGB efekti, tuş bazlı boyama, 4 katmanlı QMK tuş atama, 16 slot SOCD/RS/OKS (+ tek tık A+D Snap Tap), Tap Dance, DKS, kuyruk korumalı makrolar ve yerel JSON profilleri (`profiles/` alt klasörü).
 
+## Donanım BOOST (deneysel)
+
+Üreticinin web sürücüsü parlaklığı 210'da keser. Parlaklık kaydırıcısının 211–500 aralığı, **Donanım BOOST** açıkken klavyeye 255'e kadar gerçek parlaklık gönderir (≈ %21 fazla LED akımı) ve renkli efektlerde RGB kanallarını da güçlendirir.
+
+- Flash'a hiçbir zaman 210 üstü yazılmaz: *Flash Kaydet* önce 210'luk bir kopya kaydeder, sonra canlı boost'u geri uygular. Klavye takıldığında hep güvenli açılır; uygulama bağlanınca boost'u yeniden uygular.
+- Boost'tan sonra parlaklık klavyeden geri okunur. Firmware 210 üstünü reddederse BOOST kendiliğinden kapanır ve bunu bildirir.
+- Boost'tan sonraki 6 sn içinde klavye USB'den düşerse (güç sınırı / reset) BOOST otomatik kapatılır.
+
 ## Derleme ve Çalıştırma
 
 ```bash
