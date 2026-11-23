@@ -201,9 +201,10 @@ pub fn mint_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
     let track_col = if *on {
         Color32::from_rgb(34, 197, 106)
     } else if resp.hovered() {
-        Color32::from_rgb(56, 56, 62)
+        Color32::from_rgb(72, 73, 80)
     } else {
-        Color32::from_rgb(42, 42, 46)
+        // Visible recessed track on #1B1B1D cards (the old #2A2A2E vanished into them).
+        Color32::from_rgb(58, 59, 65)
     };
     p.rect(
         rect,
@@ -213,10 +214,13 @@ pub fn mint_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
         egui::StrokeKind::Inside,
     );
     let cx = egui::lerp((rect.left() + 8.5)..=(rect.right() - 8.5), how_on);
+    // Muted knob when off, bright white when on: a white knob on a dark track
+    // read as "enabled" at a glance.
+    let knob = egui::lerp(142.0_f32..=250.0, how_on).round() as u8;
     p.circle_filled(
         Pos2::new(cx, rect.center().y),
         6.2,
-        Color32::from_rgb(248, 249, 251),
+        Color32::from_rgb(knob, knob.saturating_add(1), knob.saturating_add(4)),
     );
     resp
 }

@@ -11,6 +11,7 @@ use egui::{
 };
 
 use crate::device::BoardState;
+use crate::features::LightInfo;
 use crate::keycodes::label as keycode_label;
 use crate::layout::{fallback_legend, layout_for};
 use crate::protocol::{AdvancedKeyMode, FULL_TRAVEL_MM};
@@ -41,6 +42,10 @@ pub struct KeyboardWidget {
     pub selected: HashSet<(usize, usize)>,
     pub focused: (usize, usize),
     pub active_layer: usize,
+    /// Lighting shown on the hero when the board has not reported its own
+    /// (disconnected / not yet read): the lighting panel's current settings,
+    /// so the picture always matches the selected effect.
+    pub light_preview: Option<LightInfo>,
     show_key_values: bool,
     drag_start: Option<Pos2>,
     drag_rect: Option<Rect>,
@@ -56,6 +61,7 @@ impl Default for KeyboardWidget {
             selected,
             focused: (2, 1),
             active_layer: 0,
+            light_preview: None,
             show_key_values: false,
             drag_start: None,
             drag_rect: None,
@@ -165,6 +171,10 @@ impl KeyboardWidget {
         ""
     }
 
+    fn effective_light(&self, state: &BoardState) -> Option<LightInfo> {
+        state.light.or(self.light_preview)
+    }
+
     /// Computes raw (r, g, b, brightness_factor) for soft under-keycap RGB glow matching Photo 2.
     fn compute_led_rgb(
         &self,
@@ -174,7 +184,7 @@ impl KeyboardWidget {
         time_s: f64,
     ) -> ([u8; 3], f32) {
         let idx = row * state.cols + col;
-        let li = state.light.unwrap_or_default();
+        let li = self.effective_light(state).unwrap_or_default();
         if li.effect == 0 {
             return ([0, 0, 0], 0.0);
         }
@@ -241,7 +251,7 @@ impl KeyboardWidget {
         let mut clicked_focus: Option<(usize, usize)> = None;
         let ctx = ui.ctx().clone();
         let time_s = ctx.input(|i| i.time);
-        if state.light.is_some_and(|l| {
+        if self.effective_light(state).is_some_and(|l| {
             l.effect != 0 && l.effect != 1 && l.effect != 2 && l.effect != 4 && l.effect != 5
         }) {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
@@ -279,7 +289,9 @@ impl KeyboardWidget {
         let chassis_rect =
             Rect::from_min_size(Pos2::new(kb_left, kb_top), Vec2::new(chassis_w, chassis_h));
 
-        let light_on = state.light.is_some_and(|l| l.effect != 0 && l.brightness > 0);
+        let light_on = self
+            .effective_light(state)
+            .is_some_and(|l| l.effect != 0 && l.brightness > 0);
 
         // PASS 0: GPU-feathered Gaussian-like overhead studio spot + tight subtle desk RGB bounce
         {
@@ -302,17 +314,19 @@ impl KeyboardWidget {
                     let (rgb, bri) =
                         self.compute_led_rgb(state, 2.min(state.rows - 1), col_idx, time_s);
                     if bri > 0.05 && (rgb[0] > 0 || rgb[1] > 0 || rgb[2] > 0) {
-                        let zx = chassis_rect.left() + t * chassis_rect.width();
+                        // Light leaking from under the front edge onto the desk,
+                        // kept inside the chassis width so it never reads as a side smudge.
+                        let zx = chassis_rect.left() + (0.08 + t * 0.84) * chassis_rect.width();
                         draw_radial_glow_mesh(
                             &sp,
-                            Pos2::new(zx, chassis_rect.center().y + 2.0),
-                            chassis_rect.width() * 0.22,
-                            bounce_ry,
+                            Pos2::new(zx, chassis_rect.bottom() - 2.0),
+                            chassis_rect.width() * 0.13,
+                            bounce_ry.min(22.0),
                             Color32::from_rgba_unmultiplied(
                                 rgb[0],
                                 rgb[1],
                                 rgb[2],
-                                (13.0 * bri) as u8,
+                                (30.0 * bri) as u8,
                             ),
                         );
                     }
@@ -751,25 +765,25 @@ impl KeyboardWidget {
                 wp.rect_filled(
                     b.rect.expand(8.5),
                     10.0,
-                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (16.0 * bri) as u8),
+                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (22.0 * bri) as u8),
                 );
                 // Layer 2: Mid atmospheric bloom
                 wp.rect_filled(
                     b.rect.expand(4.8),
                     7.0,
-                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (36.0 * bri) as u8),
+                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (58.0 * bri) as u8),
                 );
                 // Layer 3: Tight gap halo
                 wp.rect_filled(
                     b.rect.expand(2.3).translate(Vec2::new(0.0, 0.4)),
                     4.5,
-                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (84.0 * bri) as u8),
+                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (150.0 * bri) as u8),
                 );
                 // Layer 4: South-facing crevice core
                 wp.rect_filled(
                     b.rect.expand(1.0).translate(Vec2::new(0.0, 0.85)),
                     3.5,
-                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (142.0 * bri) as u8),
+                    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (236.0 * bri) as u8),
                 );
             }
         }
@@ -806,7 +820,7 @@ impl KeyboardWidget {
             let base_col = blend_rgb(
                 [214, 214, 220],
                 rgb,
-                if light_on { 0.22 * bri } else { 0.0 },
+                if light_on { 0.34 * bri } else { 0.0 },
             );
             p.rect_filled(cap_outer, CornerRadius::same(4), base_col);
 
@@ -825,12 +839,12 @@ impl KeyboardWidget {
             let c_s = blend_rgb(
                 [202, 203, 210],
                 rgb,
-                if light_on { 0.26 * bri } else { 0.0 },
+                if light_on { 0.40 * bri } else { 0.0 },
             );
             let c_lr = blend_rgb(
                 [222, 223, 229],
                 rgb,
-                if light_on { 0.16 * bri } else { 0.0 },
+                if light_on { 0.24 * bri } else { 0.0 },
             );
 
             let (ol, ot, or_, ob) = (

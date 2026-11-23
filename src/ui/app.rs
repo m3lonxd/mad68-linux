@@ -472,6 +472,11 @@ impl eframe::App for Mad68App {
                     if self.active_tab != ActiveTab::Keymap {
                         self.keyboard.active_layer = 0;
                     }
+                    self.keyboard.light_preview = if self.state.light.is_none() {
+                        Some(self.tabs_state.build_light_info())
+                    } else {
+                        None
+                    };
                     if let Some((fr, fc)) = self.keyboard.ui(
                         ui,
                         &self.state,
