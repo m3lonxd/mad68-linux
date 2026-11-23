@@ -1,0 +1,19 @@
+[package]
+name = "mad68-linux"
+version = "0.2.0"
+edition = "2021"
+description = "Fast native Rust Linux configurator for MADLIONS MAD68 HE & DuckBread Hall-Effect keyboards"
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui = "0.31.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+png = "0.17"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
