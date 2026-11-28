@@ -550,197 +550,203 @@ impl eframe::App for Mad68App {
                 ui.add_space(6.0);
 
                 // Active Tab Content (generous 14px inter-card gutter!)
-                ui.spacing_mut().item_spacing.x = 14.0;
-                match self.active_tab {
-                    ActiveTab::Performance => {
-                        let sel = self.keyboard.selected_vec();
-                        let (fr, fc) = self.keyboard.focused;
-                        let legend = self
-                            .state
-                            .layers
-                            .first()
-                            .and_then(|l| l.get(fr))
-                            .and_then(|r| r.get(fc))
-                            .map(|&kc| crate::keycodes::label(kc))
-                            .unwrap_or_else(|| {
-                                crate::layout::fallback_legend(fr, fc, self.state.cols)
-                            });
+                // Tab content scrolls when it is taller than the space under the keyboard.
+                egui::ScrollArea::vertical()
+                    .id_salt("tab_content_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    match self.active_tab {
+                        ActiveTab::Performance => {
+                            let sel = self.keyboard.selected_vec();
+                            let (fr, fc) = self.keyboard.focused;
+                            let legend = self
+                                .state
+                                .layers
+                                .first()
+                                .and_then(|l| l.get(fr))
+                                .and_then(|r| r.get(fc))
+                                .map(|&kc| crate::keycodes::label(kc))
+                                .unwrap_or_else(|| {
+                                    crate::layout::fallback_legend(fr, fc, self.state.cols)
+                                });
 
-                        ui.columns(2, |cols| {
-                            cols[0].spacing_mut().item_spacing.x = 8.0;
-                            cols[1].spacing_mut().item_spacing.x = 8.0;
+                            ui.columns(2, |cols| {
+                                cols[0].spacing_mut().item_spacing.x = 8.0;
+                                cols[1].spacing_mut().item_spacing.x = 8.0;
 
-                            if let Some(act) = draw_switch_performance_card(
-                                &mut cols[0],
-                                &mut self.perf,
-                                sel.len(),
-                                &legend,
-                            ) {
-                                if sel.is_empty() {
-                                    self.toast = "Önce klavyeden en az bir tuş seçin.".into();
-                                    self.toast_kind = ToastKind::Err;
-                                } else {
-                                    match act {
-                                        PerfAction::ApplyActuation(mm) => {
-                                            for &(r, c) in &sel {
-                                                let idx = r * self.state.cols + c;
-                                                if idx < self.state.actuation.len() {
-                                                    self.state.actuation[idx] = mm;
+                                if let Some(act) = draw_switch_performance_card(
+                                    &mut cols[0],
+                                    &mut self.perf,
+                                    sel.len(),
+                                    &legend,
+                                ) {
+                                    if sel.is_empty() {
+                                        self.toast = "Önce klavyeden en az bir tuş seçin.".into();
+                                        self.toast_kind = ToastKind::Err;
+                                    } else {
+                                        match act {
+                                            PerfAction::ApplyActuation(mm) => {
+                                                for &(r, c) in &sel {
+                                                    let idx = r * self.state.cols + c;
+                                                    if idx < self.state.actuation.len() {
+                                                        self.state.actuation[idx] = mm;
+                                                    }
                                                 }
+                                                pending_cmds.push(WorkerCmd::SetActuation {
+                                                    keys: sel.clone(),
+                                                    mm,
+                                                });
                                             }
-                                            pending_cmds.push(WorkerCmd::SetActuation {
-                                                keys: sel.clone(),
-                                                mm,
-                                            });
-                                        }
-                                        PerfAction::ApplyRt {
-                                            enabled,
-                                            press_mm,
-                                            release_mm,
-                                        } => {
-                                            for &(r, c) in &sel {
-                                                let idx = r * self.state.cols + c;
-                                                if let Some(slot) =
-                                                    self.state.rapid_trigger.get_mut(idx)
-                                                {
-                                                    slot.enabled = enabled;
-                                                    slot.press_mm = press_mm;
-                                                    slot.release_mm = release_mm;
-                                                }
-                                            }
-                                            pending_cmds.push(WorkerCmd::SetRapidTrigger {
-                                                keys: sel.clone(),
+                                            PerfAction::ApplyRt {
                                                 enabled,
                                                 press_mm,
                                                 release_mm,
-                                            });
-                                        }
-                                        PerfAction::ApplyDeadBand { top_mm, bottom_mm } => {
-                                            let db = DeadBand { top_mm, bottom_mm };
-                                            self.state.dead_band = Some(db);
-                                            pending_cmds.push(WorkerCmd::SetDeadBand(db));
-                                        }
-                                        PerfAction::ApplyPreset {
-                                            act_mm,
-                                            rt_on,
-                                            press_mm,
-                                            release_mm,
-                                        } => {
-                                            for &(r, c) in &sel {
-                                                let idx = r * self.state.cols + c;
-                                                if idx < self.state.actuation.len() {
-                                                    self.state.actuation[idx] = act_mm;
+                                            } => {
+                                                for &(r, c) in &sel {
+                                                    let idx = r * self.state.cols + c;
+                                                    if let Some(slot) =
+                                                        self.state.rapid_trigger.get_mut(idx)
+                                                    {
+                                                        slot.enabled = enabled;
+                                                        slot.press_mm = press_mm;
+                                                        slot.release_mm = release_mm;
+                                                    }
                                                 }
-                                                if let Some(slot) =
-                                                    self.state.rapid_trigger.get_mut(idx)
-                                                {
-                                                    slot.enabled = rt_on;
-                                                    slot.press_mm = press_mm;
-                                                    slot.release_mm = release_mm;
-                                                }
+                                                pending_cmds.push(WorkerCmd::SetRapidTrigger {
+                                                    keys: sel.clone(),
+                                                    enabled,
+                                                    press_mm,
+                                                    release_mm,
+                                                });
                                             }
-                                            pending_cmds.push(WorkerCmd::SetActuation {
-                                                keys: sel.clone(),
-                                                mm: act_mm,
-                                            });
-                                            pending_cmds.push(WorkerCmd::SetRapidTrigger {
-                                                keys: sel.clone(),
-                                                enabled: rt_on,
+                                            PerfAction::ApplyDeadBand { top_mm, bottom_mm } => {
+                                                let db = DeadBand { top_mm, bottom_mm };
+                                                self.state.dead_band = Some(db);
+                                                pending_cmds.push(WorkerCmd::SetDeadBand(db));
+                                            }
+                                            PerfAction::ApplyPreset {
+                                                act_mm,
+                                                rt_on,
                                                 press_mm,
                                                 release_mm,
-                                            });
+                                            } => {
+                                                for &(r, c) in &sel {
+                                                    let idx = r * self.state.cols + c;
+                                                    if idx < self.state.actuation.len() {
+                                                        self.state.actuation[idx] = act_mm;
+                                                    }
+                                                    if let Some(slot) =
+                                                        self.state.rapid_trigger.get_mut(idx)
+                                                    {
+                                                        slot.enabled = rt_on;
+                                                        slot.press_mm = press_mm;
+                                                        slot.release_mm = release_mm;
+                                                    }
+                                                }
+                                                pending_cmds.push(WorkerCmd::SetActuation {
+                                                    keys: sel.clone(),
+                                                    mm: act_mm,
+                                                });
+                                                pending_cmds.push(WorkerCmd::SetRapidTrigger {
+                                                    keys: sel.clone(),
+                                                    enabled: rt_on,
+                                                    press_mm,
+                                                    release_mm,
+                                                });
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            if let Some(en) = self.graph.ui(
-                                &mut cols[1],
-                                self.perf.act_mm,
-                                &legend,
-                                self.sample_hz,
-                                self.sweep_ms,
-                            ) {
-                                self.settings.telemetry_enabled = en;
-                                save_settings(&self.settings);
-                                pending_cmds.push(WorkerCmd::SetTelemetryEnabled(en));
+                                if let Some(en) = self.graph.ui(
+                                    &mut cols[1],
+                                    self.perf.act_mm,
+                                    &legend,
+                                    self.sample_hz,
+                                    self.sweep_ms,
+                                ) {
+                                    self.settings.telemetry_enabled = en;
+                                    save_settings(&self.settings);
+                                    pending_cmds.push(WorkerCmd::SetTelemetryEnabled(en));
+                                }
+                            });
+                        }
+                        ActiveTab::Lighting => {
+                            let sel = self.keyboard.selected_vec();
+                            let prev = self.toast.clone();
+                            draw_lighting_tab(
+                                ui,
+                                &mut self.tabs_state,
+                                &mut self.state,
+                                &mut self.settings,
+                                &sel,
+                                &mut pending_cmds,
+                                &mut self.toast,
+                            );
+                            if self.toast != prev {
+                                self.toast_kind = ToastKind::Info;
                             }
-                        });
-                    }
-                    ActiveTab::Lighting => {
-                        let sel = self.keyboard.selected_vec();
-                        let prev = self.toast.clone();
-                        draw_lighting_tab(
-                            ui,
-                            &mut self.tabs_state,
-                            &mut self.state,
-                            &mut self.settings,
-                            &sel,
-                            &mut pending_cmds,
-                            &mut self.toast,
-                        );
-                        if self.toast != prev {
-                            self.toast_kind = ToastKind::Info;
+                        }
+                        ActiveTab::Keymap => {
+                            let sel = self.keyboard.selected_vec();
+                            let mut lyr = self.keyboard.active_layer;
+                            let prev = self.toast.clone();
+                            draw_keymap_tab(
+                                ui,
+                                &mut self.tabs_state,
+                                &mut self.state,
+                                &mut lyr,
+                                &sel,
+                                self.keyboard.focused,
+                                &mut pending_cmds,
+                                &mut self.toast,
+                            );
+                            if self.toast != prev {
+                                self.toast_kind = ToastKind::Info;
+                            }
+                            self.keyboard.active_layer = lyr;
+                        }
+                        ActiveTab::Advanced => {
+                            let sel = self.keyboard.selected_vec();
+                            let prev = self.toast.clone();
+                            draw_advanced_tab(
+                                ui,
+                                &mut self.tabs_state,
+                                &self.state,
+                                &sel,
+                                self.keyboard.focused,
+                                &mut pending_cmds,
+                                &mut self.toast,
+                            );
+                            if self.toast != prev {
+                                self.toast_kind = ToastKind::Info;
+                            }
+                        }
+                        ActiveTab::Macros => {
+                            draw_macros_hardware_tab(
+                                ui,
+                                &mut self.tabs_state,
+                                &self.state,
+                                &mut pending_cmds,
+                            );
+                        }
+                        ActiveTab::Profiles => {
+                            let prev = self.toast.clone();
+                            draw_profiles_tab(
+                                ui,
+                                &mut self.tabs_state,
+                                &self.state,
+                                &mut self.settings,
+                                &mut pending_cmds,
+                                &mut self.toast,
+                            );
+                            if self.toast != prev {
+                                self.toast_kind = ToastKind::Info;
+                            }
                         }
                     }
-                    ActiveTab::Keymap => {
-                        let sel = self.keyboard.selected_vec();
-                        let mut lyr = self.keyboard.active_layer;
-                        let prev = self.toast.clone();
-                        draw_keymap_tab(
-                            ui,
-                            &mut self.tabs_state,
-                            &mut self.state,
-                            &mut lyr,
-                            &sel,
-                            self.keyboard.focused,
-                            &mut pending_cmds,
-                            &mut self.toast,
-                        );
-                        if self.toast != prev {
-                            self.toast_kind = ToastKind::Info;
-                        }
-                        self.keyboard.active_layer = lyr;
-                    }
-                    ActiveTab::Advanced => {
-                        let sel = self.keyboard.selected_vec();
-                        let prev = self.toast.clone();
-                        draw_advanced_tab(
-                            ui,
-                            &mut self.tabs_state,
-                            &self.state,
-                            &sel,
-                            self.keyboard.focused,
-                            &mut pending_cmds,
-                            &mut self.toast,
-                        );
-                        if self.toast != prev {
-                            self.toast_kind = ToastKind::Info;
-                        }
-                    }
-                    ActiveTab::Macros => {
-                        draw_macros_hardware_tab(
-                            ui,
-                            &mut self.tabs_state,
-                            &self.state,
-                            &mut pending_cmds,
-                        );
-                    }
-                    ActiveTab::Profiles => {
-                        let prev = self.toast.clone();
-                        draw_profiles_tab(
-                            ui,
-                            &mut self.tabs_state,
-                            &self.state,
-                            &mut self.settings,
-                            &mut pending_cmds,
-                            &mut self.toast,
-                        );
-                        if self.toast != prev {
-                            self.toast_kind = ToastKind::Info;
-                        }
-                    }
-                }
+                    });
             });
 
         // Confirmation dialog for permanent Flash write
