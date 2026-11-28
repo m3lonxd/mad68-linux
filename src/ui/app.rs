@@ -18,9 +18,9 @@ use crate::ui::tabs::{
 };
 use crate::ui::theme::{
     configure_fonts_and_style, draw_checkmark_icon, draw_chevron, draw_info_triangle,
-    draw_status_dot, ACCENT_ERR, ACCENT_MINT, ACCENT_MINT_DIM, ACCENT_MINT_RING, ACCENT_WARN,
-    BG_CARD, BG_CARD_ALT, BG_CARD_HOVER, BG_OUTER, BG_SURFACE, BORDER, DIVIDER_HAIRLINE,
-    HAIRLINE_TOP, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    draw_status_dot, ACCENT_ERR, ACCENT_MINT, ACCENT_MINT_RING, ACCENT_WARN,
+    BG_CARD, BG_CARD_HOVER, BG_OUTER, BG_SURFACE, BORDER, DIVIDER_HAIRLINE,
+    ON_ACCENT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::travel_graph::TravelGraph;
 use crate::worker::{ConnectionInfo, DeviceHandle, WorkerCmd, WorkerEvent};
@@ -244,7 +244,7 @@ impl eframe::App for Mad68App {
                 Frame::NONE
                     .fill(BG_OUTER)
                     .stroke(Stroke::NONE)
-                    .inner_margin(Margin::symmetric(20, 12)),
+                    .inner_margin(Margin::symmetric(20, 10)),
             )
             .show(ctx, |ui| {
                 let bar_rect = ui
@@ -260,14 +260,14 @@ impl eframe::App for Mad68App {
                         |ui| {
                             ui.spacing_mut().item_spacing.x = 7.0;
                             ui.label(
-                                egui::RichText::new("MADLIONS")
-                                    .size(14.0)
+                                egui::RichText::new("MAD68 HE")
+                                    .size(15.0)
                                     .strong()
                                     .color(TEXT_PRIMARY),
                             );
                             ui.label(
-                                egui::RichText::new("MAD68 HE")
-                                    .size(11.0)
+                                egui::RichText::new("Studio")
+                                    .size(12.0)
                                     .color(TEXT_MUTED),
                             );
                             ui.min_rect().right()
@@ -285,27 +285,25 @@ impl eframe::App for Mad68App {
                             ui.spacing_mut().item_spacing.x = 8.0;
 
                             let save_btn = egui::Button::new(
-                                egui::RichText::new("Flash Kaydet")
-                                    .size(11.5)
-                                    .color(TEXT_PRIMARY),
+                                egui::RichText::new("Flash'a Kaydet")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(ON_ACCENT),
                             )
-                            .fill(BG_CARD_ALT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(CornerRadius::same(7))
-                            .min_size(Vec2::new(0.0, 26.0));
+                            .fill(ACCENT_MINT)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(Vec2::new(0.0, 28.0));
                             if ui.add(save_btn).clicked() {
                                 self.confirm_flash_modal = true;
                             }
 
                             let reload_btn = egui::Button::new(
                                 egui::RichText::new("Yenile")
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(TEXT_SECONDARY),
                             )
-                            .fill(Color32::TRANSPARENT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(CornerRadius::same(7))
-                            .min_size(Vec2::new(0.0, 26.0));
+                            .min_size(Vec2::new(0.0, 28.0));
                             if ui.add(reload_btn).clicked() {
                                 pending_cmds.push(WorkerCmd::ReloadState);
                             }
@@ -324,41 +322,16 @@ impl eframe::App for Mad68App {
                             } else {
                                 ("Bağlı Değil".into(), ACCENT_WARN)
                             };
-                            let pill_font = FontId::proportional(11.0);
-                            let badge_text_w = ui.fonts(|f| {
-                                f.layout_no_wrap(
-                                    badge_txt.clone(),
-                                    pill_font.clone(),
-                                    TEXT_PRIMARY,
-                                )
-                                .size()
-                                .x
-                            });
-                            let pill_w = 26.0 + badge_text_w + 12.0;
-                            let (pill_rect, _) =
-                                ui.allocate_exact_size(Vec2::new(pill_w, 26.0), Sense::hover());
-                            let p = ui.painter();
-                            p.rect(
-                                pill_rect,
-                                CornerRadius::same(13),
-                                Color32::from_rgb(22, 22, 24),
-                                Stroke::new(1.0_f32, BORDER),
-                                egui::StrokeKind::Inside,
+                            ui.add_space(8.0);
+                            let status = ui.label(
+                                egui::RichText::new(badge_txt)
+                                    .size(12.0)
+                                    .color(TEXT_SECONDARY),
                             );
-                            draw_status_dot(
-                                p,
-                                Pos2::new(pill_rect.left() + 14.5, pill_rect.center().y),
-                                3.4,
-                                dot_col,
-                            );
-                            p.text(
-                                Pos2::new(pill_rect.left() + 26.0, pill_rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                badge_txt,
-                                pill_font,
-                                Color32::from_rgb(212, 213, 218),
-                            );
-
+                            let (dot_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                            ui.painter().circle_filled(dot_rect.center(), 4.0, dot_col);
+                            let pill_rect = status.rect.union(dot_rect);
                             pill_rect.left()
                         },
                     )
@@ -373,7 +346,7 @@ impl eframe::App for Mad68App {
                     ActiveTab::Macros,
                     ActiveTab::Profiles,
                 ];
-                let tab_font = FontId::proportional(12.0);
+                let tab_font = FontId::proportional(13.0);
                 let tab_widths: Vec<f32> = tabs
                     .iter()
                     .map(|t| {
@@ -382,10 +355,10 @@ impl eframe::App for Mad68App {
                                 .size()
                                 .x
                         });
-                        (tw + 20.0).max(66.0)
+                        tw + 22.0
                     })
                     .collect();
-                let tab_gap = 4.0_f32;
+                let tab_gap = 2.0_f32;
                 let total_nav_w: f32 =
                     tab_widths.iter().sum::<f32>() + tab_gap * (tabs.len() as f32 - 1.0);
 
@@ -408,35 +381,21 @@ impl eframe::App for Mad68App {
                         for (tab, w) in tabs.into_iter().zip(tab_widths.into_iter()) {
                             let active = self.active_tab == tab;
                             let (r, resp) =
-                                ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+                                ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
                             let hovered = resp.hovered();
                             let p = ui.painter();
                             if active {
-                                p.rect(
-                                    r,
-                                    CornerRadius::same(14),
-                                    Color32::from_rgb(38, 38, 41),
-                                    Stroke::new(1.0_f32, BORDER),
-                                    egui::StrokeKind::Inside,
-                                );
-                                p.line_segment(
-                                    [
-                                        Pos2::new(r.left() + 12.0, r.top() + 0.8),
-                                        Pos2::new(r.right() - 12.0, r.top() + 0.8),
-                                    ],
-                                    Stroke::new(1.0_f32, HAIRLINE_TOP),
-                                );
-                            } else if hovered {
                                 p.rect_filled(
-                                    r,
-                                    CornerRadius::same(14),
-                                    Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+                                    Rect::from_min_max(
+                                        Pos2::new(r.left() + 10.0, r.bottom() - 2.0),
+                                        Pos2::new(r.right() - 10.0, r.bottom()),
+                                    ),
+                                    CornerRadius::same(1),
+                                    ACCENT_MINT,
                                 );
                             }
-                            let text_col = if active {
+                            let text_col = if active || hovered {
                                 TEXT_PRIMARY
-                            } else if hovered {
-                                TEXT_SECONDARY
                             } else {
                                 TEXT_MUTED
                             };
@@ -802,9 +761,11 @@ impl eframe::App for Mad68App {
                     ui.horizontal(|ui| {
                         if ui
                             .add(
-                                egui::Button::new("Evet, Flash'a Yaz")
-                                    .fill(ACCENT_MINT_DIM)
-                                    .stroke(Stroke::new(1.0_f32, ACCENT_MINT_RING)),
+                                egui::Button::new(
+                                    egui::RichText::new("Evet, Flash'a Yaz").strong().color(ON_ACCENT),
+                                )
+                                .fill(ACCENT_MINT)
+                                .stroke(Stroke::NONE),
                             )
                             .clicked()
                         {

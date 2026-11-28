@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use egui::{Color32, CornerRadius, FontId, Frame, Margin, Pos2, Sense, Stroke, Ui, Vec2};
+use egui::{CornerRadius, FontId, Frame, Margin, Sense, Stroke, Ui, Vec2};
 
 use crate::device::BoardState;
 use crate::features::{
@@ -24,8 +24,8 @@ use crate::protocol::{
     ui_brightness_from_hw, AdvancedKeyMode, BRIGHTNESS_MAX, BRIGHTNESS_UI_MAX, DEFAULT_EFFECT_COLOUR, DEFAULT_EFFECT_SPEED, LIGHT_EFFECTS, VENDOR_ID,
 };
 use crate::ui::theme::{
-    draw_status_dot, draw_thin_divider, mint_slider, mint_toggle, studio_card, ACCENT_MINT,
-    ACCENT_MINT_DIM, ACCENT_MINT_RING, BG_CARD_ALT, BG_SURFACE, BORDER, TEXT_MUTED, TEXT_PRIMARY,
+    draw_thin_divider, mint_slider, mint_toggle, studio_card, ACCENT_MINT,
+    ACCENT_MINT_DIM, ACCENT_MINT_RING, BG_CARD_ALT, ON_ACCENT, BG_SURFACE, BORDER, TEXT_MUTED, TEXT_PRIMARY,
     TEXT_SECONDARY,
 };
 use crate::worker::WorkerCmd;
@@ -244,75 +244,68 @@ impl TabsUiState {
     }
 }
 
+/// Small inline status text, with an optional accent dot in front.
 fn studio_pill_tag(ui: &mut Ui, text: &str, live_dot: bool, mono: bool) {
     let font = if mono {
-        FontId::monospace(10.5)
+        FontId::monospace(11.0)
     } else {
-        FontId::proportional(10.5)
+        FontId::proportional(11.5)
     };
-    let text_col = if mono || live_dot {
-        TEXT_SECONDARY
-    } else {
-        TEXT_MUTED
-    };
-    let text_w = ui.fonts(|f| f.layout_no_wrap(text.into(), font.clone(), text_col).size().x);
-    let dot_extra = if live_dot { 12.0 } else { 0.0 };
-    let pill_w = 9.0 + dot_extra + text_w + 9.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(pill_w, 20.0), Sense::hover());
-    let p = ui.painter();
-    p.rect(
-        rect,
-        CornerRadius::same(10),
-        BG_SURFACE,
-        Stroke::new(1.0_f32, BORDER),
-        egui::StrokeKind::Inside,
-    );
-    if live_dot {
-        draw_status_dot(
-            p,
-            Pos2::new(rect.left() + 12.0, rect.center().y),
-            2.5,
-            ACCENT_MINT,
-        );
-    }
-    p.text(
-        Pos2::new(rect.left() + 9.0 + dot_extra, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        text,
-        font,
-        text_col,
-    );
+    let col = if live_dot { TEXT_SECONDARY } else { TEXT_MUTED };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(egui::RichText::new(text).font(font).color(col));
+        if live_dot {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.5, ACCENT_MINT);
+        }
+    });
 }
 
+/// Segmented-style choice button: selected gets an accent tint and accent text.
 fn studio_tab_pill(ui: &mut Ui, selected: bool, text: &str) -> bool {
     let btn = egui::Button::new(
         egui::RichText::new(text)
-            .size(11.5)
-            .color(if selected { TEXT_PRIMARY } else { TEXT_MUTED }),
+            .size(12.0)
+            .color(if selected { ACCENT_MINT } else { TEXT_SECONDARY }),
     )
-    .fill(if selected {
-        Color32::from_rgb(40, 40, 44)
-    } else {
-        BG_SURFACE
-    })
-    .stroke(Stroke::new(
-        1.0_f32,
-        if selected { ACCENT_MINT_RING } else { BORDER },
-    ))
-    .corner_radius(CornerRadius::same(12));
+    .fill(if selected { ACCENT_MINT_DIM } else { BG_CARD_ALT })
+    .stroke(Stroke::NONE)
+    .corner_radius(CornerRadius::same(6));
     ui.add(btn).clicked()
 }
 
-/// Restrained primary CTA button (calm elevated obsidian with subtle mint rim, zero neon box clash).
+/// Primary action: solid accent fill with dark text.
 fn primary_studio_button(ui: &mut Ui, text: &str) -> bool {
     ui.add(
-        egui::Button::new(egui::RichText::new(text).size(11.8).color(TEXT_PRIMARY))
-            .fill(Color32::from_rgb(42, 42, 46))
-            .stroke(Stroke::new(1.0_f32, ACCENT_MINT_RING))
-            .corner_radius(CornerRadius::same(7))
-            .min_size(Vec2::new(0.0, 26.0)),
+        egui::Button::new(egui::RichText::new(text).size(12.0).strong().color(ON_ACCENT))
+            .fill(ACCENT_MINT)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(6))
+            .min_size(Vec2::new(0.0, 28.0)),
     )
     .clicked()
+}
+
+const FIELD_LABEL_W: f32 = 72.0;
+
+/// Fixed-width left label so slider/field rows line up in one column.
+fn field_label(ui: &mut Ui, text: &str) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(FIELD_LABEL_W, 22.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(FIELD_LABEL_W);
+            ui.add(
+                egui::Label::new(egui::RichText::new(text).size(12.5).color(TEXT_SECONDARY))
+                    .selectable(false),
+            );
+        },
+    );
+}
+
+fn card_title(ui: &mut Ui, text: &str) {
+    ui.label(egui::RichText::new(text).size(14.5).strong().color(TEXT_PRIMARY));
 }
 
 fn toggle_row(ui: &mut Ui, val: &mut bool, label: &str) -> bool {
@@ -439,12 +432,7 @@ pub fn draw_lighting_tab(
                 .unwrap_or_else(|| is_animated_effect(t.effect_id));
 
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("Aydınlatma")
-                        .size(13.5)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
+                card_title(ui, "Aydınlatma");
                 let mut is_on = t.effect_id != 0;
                 if mint_toggle(ui, &mut is_on).changed() {
                     t.effect_id = if is_on {
@@ -459,78 +447,54 @@ pub fn draw_lighting_tab(
                         push_light_now(t, state, cmds);
                         cmds.push(WorkerCmd::SaveLighting);
                     }
-                    let mode_tag = if t.effect_id == 0 {
-                        "Kapalı"
-                    } else if t.effect_id == 1 {
-                        "Özel"
-                    } else if has_speed {
-                        "Canlı"
-                    } else {
-                        "Sabit"
-                    };
-                    studio_pill_tag(ui, mode_tag, t.effect_id != 0, false);
                     if t.brightness > BRIGHTNESS_MAX as f32 {
-                        studio_pill_tag(ui, "BOOST", true, true);
+                        studio_pill_tag(ui, "BOOST", true, false);
                     }
                 });
             });
 
-            ui.add_space(8.0);
+            ui.add_space(10.0);
 
-            // All 20 effects visible at once (4 columns x 5 rows), plain Turkish labels
-            let col_w = ((card_w - 24.0) / 4.0).floor().max(90.0);
-            egui::Grid::new("rgb_eff_grid")
-                .num_columns(4)
-                .spacing([5.0, 4.0])
-                .show(ui, |ui| {
-                    let mut n = 0usize;
-                    for eff in LIGHT_EFFECTS.iter().filter(|e| e.id != 0) {
-                        let sel = t.effect_id == eff.id;
-                        let btn = egui::Button::new(
-                            egui::RichText::new(short_effect_label(eff.id))
-                                .size(10.5)
-                                .color(if sel { TEXT_PRIMARY } else { TEXT_MUTED }),
-                        )
-                        .fill(if sel { Color32::from_rgb(40, 40, 44) } else { BG_SURFACE })
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if sel { ACCENT_MINT_RING } else { BORDER },
-                        ))
-                        .corner_radius(CornerRadius::same(8))
-                        .min_size(Vec2::new(col_w, 22.0));
-                        let resp = ui
-                            .add(btn)
-                            .on_hover_text(format!("{} ({})", eff.tr_name, eff.en_name));
-                        if resp.clicked() {
-                            t.effect_id = eff.id;
-                            push_light_now(t, state, cmds);
-                            if eff.id == 1 {
-                                push_boosted_keys_if_custom(t, state, cmds);
+            // Effect picker: one dropdown instead of a 20-button grid.
+            ui.add_enabled_ui(t.effect_id != 0, |ui| {
+                ui.horizontal(|ui| {
+                    field_label(ui, "Efekt");
+                    let cur = if t.effect_id == 0 {
+                        "Kapalı"
+                    } else {
+                        short_effect_label(t.effect_id)
+                    };
+                    let w = (card_w - FIELD_LABEL_W - ui.spacing().item_spacing.x).max(140.0);
+                    egui::ComboBox::from_id_salt("rgb_effect_combo")
+                        .selected_text(egui::RichText::new(cur).size(12.5).color(TEXT_PRIMARY))
+                        .width(w)
+                        .height(420.0)
+                        .show_ui(ui, |ui| {
+                            for eff in LIGHT_EFFECTS.iter().filter(|e| e.id != 0) {
+                                let sel = t.effect_id == eff.id;
+                                let resp = ui
+                                    .selectable_label(sel, short_effect_label(eff.id))
+                                    .on_hover_text(format!("{} ({})", eff.tr_name, eff.en_name));
+                                if resp.clicked() && !sel {
+                                    t.effect_id = eff.id;
+                                    push_light_now(t, state, cmds);
+                                    if eff.id == 1 {
+                                        push_boosted_keys_if_custom(t, state, cmds);
+                                    }
+                                }
                             }
-                        }
-                        n += 1;
-                        if n % 4 == 0 {
-                            ui.end_row();
-                        }
-                    }
+                        });
                 });
+            });
 
-            ui.add_space(8.0);
+            ui.add_space(2.0);
 
             // Brightness 0..=500: 0-210 hardware PWM, 211-500 RGB overdrive
             ui.horizontal(|ui| {
-                ui.add_sized(
-                    Vec2::new(64.0, 20.0),
-                    egui::Label::new(
-                        egui::RichText::new("Parlaklık")
-                            .size(12.0)
-                            .color(TEXT_SECONDARY),
-                    )
-                    .selectable(false),
-                );
+                field_label(ui, "Parlaklık");
                 let max_btn_w = 46.0;
                 let item_gap = ui.spacing().item_spacing.x;
-                let slider_w = (card_w - 64.0 - max_btn_w - item_gap * 2.0 - 4.0).max(110.0);
+                let slider_w = (card_w - FIELD_LABEL_W - max_btn_w - item_gap * 2.0 - 4.0).max(110.0);
                 let resp = mint_slider(
                     ui,
                     &mut t.brightness,
@@ -560,12 +524,9 @@ pub fn draw_lighting_tab(
                                 .strong()
                                 .color(if at_max { ACCENT_MINT } else { TEXT_PRIMARY }),
                         )
-                        .fill(BG_CARD_ALT)
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if at_max { ACCENT_MINT_RING } else { BORDER },
-                        ))
-                        .min_size(Vec2::new(42.0, 22.0)),
+                        .fill(if at_max { ACCENT_MINT_DIM } else { BG_CARD_ALT })
+                        .stroke(Stroke::NONE)
+                        .min_size(Vec2::new(46.0, 24.0)),
                     )
                     .on_hover_text("En yüksek parlaklık (500)")
                     .clicked()
@@ -581,16 +542,8 @@ pub fn draw_lighting_tab(
             ui.add_space(4.0);
             ui.add_enabled_ui(has_speed, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add_sized(
-                        Vec2::new(64.0, 20.0),
-                        egui::Label::new(
-                            egui::RichText::new("Efekt Hızı")
-                                .size(12.0)
-                                .color(TEXT_SECONDARY),
-                        )
-                        .selectable(false),
-                    );
-                    let w = (card_w - 64.0 - ui.spacing().item_spacing.x - 4.0).max(110.0);
+                    field_label(ui, "Hız");
+                    let w = (card_w - FIELD_LABEL_W - ui.spacing().item_spacing.x - 4.0).max(110.0);
                     let resp = mint_slider(ui, &mut t.speed, 1.0..=255.0, 1.0, "", w);
                     if resp.drag_stopped() || resp.clicked() {
                         push_light_now(t, state, cmds);
@@ -645,12 +598,7 @@ pub fn draw_lighting_tab(
             ui.set_min_height(ui.available_height());
 
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("Renk & Tuş Boyama")
-                        .size(13.5)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
+                card_title(ui, "Renk & Tuş Boyama");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     studio_pill_tag(
                         ui,
@@ -799,12 +747,7 @@ pub fn draw_lighting_tab(
                     }));
                 };
                 ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("Yan Şerit (Box Light)")
-                            .size(12.5)
-                            .strong()
-                            .color(TEXT_PRIMARY),
-                    );
+                    card_title(ui, "Yan Şerit");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Uygula").clicked() {
                             send_box(t, cmds);
@@ -825,28 +768,16 @@ pub fn draw_lighting_tab(
                     });
                 });
                 ui.add_space(4.0);
-                let bw = (r_card_w - 64.0 - ui.spacing().item_spacing.x - 4.0).max(110.0);
+                let bw = (r_card_w - FIELD_LABEL_W - ui.spacing().item_spacing.x - 4.0).max(110.0);
                 ui.horizontal(|ui| {
-                    ui.add_sized(
-                        Vec2::new(62.0, 20.0),
-                        egui::Label::new(
-                            egui::RichText::new("Parlaklık").size(11.5).color(TEXT_SECONDARY),
-                        )
-                        .selectable(false),
-                    );
+                    field_label(ui, "Parlaklık");
                     let r1 = mint_slider(ui, &mut t.box_bri, 0.0..=(BRIGHTNESS_MAX as f32), 1.0, "", bw);
                     if r1.drag_stopped() || r1.clicked() {
                         send_box(t, cmds);
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.add_sized(
-                        Vec2::new(62.0, 20.0),
-                        egui::Label::new(
-                            egui::RichText::new("Hız").size(11.5).color(TEXT_SECONDARY),
-                        )
-                        .selectable(false),
-                    );
+                    field_label(ui, "Hız");
                     let r2 = mint_slider(ui, &mut t.box_spd, 1.0..=255.0, 1.0, "", bw);
                     if r2.drag_stopped() || r2.clicked() {
                         send_box(t, cmds);

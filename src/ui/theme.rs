@@ -11,31 +11,33 @@ use egui::{
     Shadow, Shape, Stroke, Ui, Vec2,
 };
 
-// Achromatic Obsidian Studio Surfaces (B - R <= 2 everywhere)
-pub const BG_OUTER: Color32 = Color32::from_rgb(12, 12, 12); // #0C0C0C seamless canvas & topbar
-pub const BG_SURFACE: Color32 = Color32::from_rgb(18, 18, 20); // #121214 recessed inset well
-pub const BG_CARD: Color32 = Color32::from_rgb(27, 27, 29); // #1B1B1D elevated matte-glass card
-pub const BG_CARD_ALT: Color32 = Color32::from_rgb(36, 36, 39); // #242427 raised studio control
-pub const BG_CARD_HOVER: Color32 = Color32::from_rgb(44, 44, 48); // #2C2C30 hover control
+// Simple flat dark palette: surfaces differ by fill only, no borders or glow.
+pub const BG_OUTER: Color32 = Color32::from_rgb(17, 17, 19); // #111113 window background
+pub const BG_SURFACE: Color32 = Color32::from_rgb(13, 13, 15); // #0D0D0F recessed field
+pub const BG_CARD: Color32 = Color32::from_rgb(25, 25, 28); // #19191C card
+pub const BG_CARD_ALT: Color32 = Color32::from_rgb(35, 35, 40); // #232328 control
+pub const BG_CARD_HOVER: Color32 = Color32::from_rgb(45, 45, 51); // #2D2D33 control hover
 
-pub const BORDER: Color32 = Color32::from_rgba_premultiplied(15, 15, 15, 15);
-pub const HAIRLINE_TOP: Color32 = Color32::from_rgba_premultiplied(23, 23, 23, 23);
-pub const BORDER_DASHED: Color32 = Color32::from_rgba_premultiplied(36, 36, 36, 36);
-pub const DIVIDER_HAIRLINE: Color32 = Color32::from_rgba_premultiplied(13, 13, 13, 13);
+pub const BORDER: Color32 = Color32::from_rgb(38, 38, 43); // #26262B quiet outline (rarely used)
+pub const BORDER_DASHED: Color32 = Color32::from_rgb(52, 52, 58);
+pub const DIVIDER_HAIRLINE: Color32 = Color32::from_rgb(36, 36, 41);
 
-// Strict <= 2.5% Signal & Instrument Accents
+// Single accent
 pub const ACCENT_MINT: Color32 = Color32::from_rgb(44, 224, 127); // #2CE07F
-pub const ACCENT_MINT_DIM: Color32 = Color32::from_rgba_premultiplied(5, 25, 14, 28);
+/// Accent at ~15% opacity (premultiplied), used for selected fills.
+pub const ACCENT_MINT_DIM: Color32 = Color32::from_rgba_premultiplied(7, 34, 19, 38);
 pub const ACCENT_MINT_RING: Color32 = Color32::from_rgba_premultiplied(20, 101, 57, 115);
-pub const SLIDER_TRACK_WHITE: Color32 = Color32::from_rgb(220, 222, 228); // #DCDEE4
+/// Dark ink for text sitting on a solid accent fill.
+pub const ON_ACCENT: Color32 = Color32::from_rgb(8, 24, 15);
+pub const SLIDER_TRACK_WHITE: Color32 = Color32::from_rgb(58, 58, 65); // unfilled slider track
 pub const ACCENT_WARN: Color32 = Color32::from_rgb(234, 179, 8);
 pub const ACCENT_ERR: Color32 = Color32::from_rgb(239, 68, 68);
 
-// Neutral Typography Ink Ramp
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(240, 240, 242); // #F0F0F2
-pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(180, 181, 186); // #B4B5BA
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(115, 117, 124); // #73757C
-pub const TEXT_DISABLED: Color32 = Color32::from_rgb(75, 77, 84); // #4B4D54
+// Text
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(236, 236, 240);
+pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(170, 171, 178);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(112, 114, 122);
+pub const TEXT_DISABLED: Color32 = Color32::from_rgb(72, 74, 81);
 
 pub fn configure_fonts_and_style(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
@@ -126,58 +128,48 @@ pub fn configure_fonts_and_style(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
-    style.spacing.button_padding = Vec2::new(10.0, 5.0);
-    style.visuals.dark_mode = true;
-    style.visuals.panel_fill = BG_OUTER;
-    style.visuals.window_fill = BG_CARD;
-    style.visuals.extreme_bg_color = BG_SURFACE;
-    style.visuals.faint_bg_color = BG_CARD_ALT;
-    style.visuals.widgets.noninteractive.bg_fill = BG_CARD;
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
-    style.visuals.widgets.inactive.bg_fill = BG_CARD_ALT;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_SECONDARY);
-    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(7);
-    style.visuals.widgets.hovered.bg_fill = BG_CARD_HOVER;
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_MINT_RING);
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
-    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(7);
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(52, 52, 58);
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.1_f32, ACCENT_MINT);
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
-    style.visuals.widgets.active.corner_radius = CornerRadius::same(7);
-    style.visuals.selection.bg_fill = ACCENT_MINT_DIM;
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT_MINT_RING);
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+    style.spacing.button_padding = Vec2::new(12.0, 5.0);
+    style.spacing.interact_size.y = 26.0;
+    let r = CornerRadius::same(6);
+    let v = &mut style.visuals;
+    v.dark_mode = true;
+    v.panel_fill = BG_OUTER;
+    v.window_fill = BG_CARD;
+    v.window_stroke = Stroke::new(1.0_f32, BORDER);
+    v.window_shadow = Shadow::NONE;
+    v.popup_shadow = Shadow::NONE;
+    v.extreme_bg_color = BG_SURFACE;
+    v.faint_bg_color = BG_CARD_ALT;
+    v.widgets.noninteractive.bg_fill = BG_CARD;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, DIVIDER_HAIRLINE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
+    v.widgets.noninteractive.corner_radius = r;
+    for (w, fill, fg) in [
+        (&mut v.widgets.inactive, BG_CARD_ALT, TEXT_SECONDARY),
+        (&mut v.widgets.hovered, BG_CARD_HOVER, TEXT_PRIMARY),
+        (&mut v.widgets.active, Color32::from_rgb(54, 54, 61), TEXT_PRIMARY),
+        (&mut v.widgets.open, BG_CARD_HOVER, TEXT_PRIMARY),
+    ] {
+        w.bg_fill = fill;
+        w.weak_bg_fill = fill;
+        w.bg_stroke = Stroke::NONE;
+        w.fg_stroke = Stroke::new(1.0_f32, fg);
+        w.corner_radius = r;
+        w.expansion = 0.0;
+    }
+    v.selection.bg_fill = ACCENT_MINT_DIM;
+    v.selection.stroke = Stroke::new(1.0_f32, ACCENT_MINT);
     ctx.set_style(style);
 }
 
-/// Matte-glass obsidian studio card with soft drop shadow, subtle perimeter hairline,
-/// and the signature 1px overhead specular hairline along its top edge.
+/// Flat card: one fill, rounded corners, no border, shadow or highlight.
 pub fn studio_card(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
-    let resp = egui::Frame::NONE
+    egui::Frame::NONE
         .fill(BG_CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::same(16))
-        .shadow(Shadow {
-            offset: [0, 4],
-            blur: 14,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(0, 0, 0, 95),
-        })
-        .show(ui, add_contents)
-        .response;
-
-    let r = resp.rect;
-    ui.painter().line_segment(
-        [
-            Pos2::new(r.left() + 12.0, r.top() + 0.8),
-            Pos2::new(r.right() - 12.0, r.top() + 0.8),
-        ],
-        Stroke::new(1.0_f32, HAIRLINE_TOP),
-    );
+        .show(ui, add_contents);
 }
 
 /// Whisper-subtle 1px horizontal divider inside cards.
@@ -199,28 +191,18 @@ pub fn mint_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
     let how_on = ui.ctx().animate_bool_responsive(resp.id, *on);
     let p = ui.painter();
     let track_col = if *on {
-        Color32::from_rgb(34, 197, 106)
+        ACCENT_MINT
     } else if resp.hovered() {
-        Color32::from_rgb(72, 73, 80)
+        Color32::from_rgb(70, 70, 78)
     } else {
-        // Visible recessed track on #1B1B1D cards (the old #2A2A2E vanished into them).
-        Color32::from_rgb(58, 59, 65)
+        Color32::from_rgb(56, 56, 63)
     };
-    p.rect(
-        rect,
-        CornerRadius::same(9),
-        track_col,
-        Stroke::new(1.0_f32, if *on { ACCENT_MINT_RING } else { BORDER }),
-        egui::StrokeKind::Inside,
-    );
+    p.rect_filled(rect, CornerRadius::same(9), track_col);
     let cx = egui::lerp((rect.left() + 8.5)..=(rect.right() - 8.5), how_on);
-    // Muted knob when off, bright white when on: a white knob on a dark track
-    // read as "enabled" at a glance.
-    let knob = egui::lerp(142.0_f32..=250.0, how_on).round() as u8;
     p.circle_filled(
         Pos2::new(cx, rect.center().y),
-        6.2,
-        Color32::from_rgb(knob, knob.saturating_add(1), knob.saturating_add(4)),
+        6.0,
+        if *on { Color32::WHITE } else { Color32::from_rgb(160, 160, 168) },
     );
     resp
 }
@@ -351,7 +333,7 @@ pub fn mint_slider(
         let t = ((*value - min) / span).clamp(0.0, 1.0);
         let p = ui.painter();
         let cy = rect.center().y;
-        let track_h = 3.5_f32;
+        let track_h = 4.0_f32;
         let track_rect = Rect::from_min_max(
             Pos2::new(track_left, cy - track_h * 0.5),
             Pos2::new(track_right, cy + track_h * 0.5),
@@ -368,7 +350,7 @@ pub fn mint_slider(
             Color32::from_rgb(64, 108, 84)
         };
 
-        p.rect_filled(track_rect, 1.75, unfilled_col);
+        p.rect_filled(track_rect, 2.0, unfilled_col);
 
         let knob_x = track_left + t * track_w;
         if knob_x > track_left + 0.5 {
@@ -376,34 +358,19 @@ pub fn mint_slider(
                 track_rect.left_top(),
                 Pos2::new(knob_x, track_rect.bottom()),
             );
-            if enabled {
-                p.rect_filled(
-                    active_rect.expand2(Vec2::new(0.0, 1.4)),
-                    2.5,
-                    Color32::from_rgba_unmultiplied(44, 224, 127, 34),
-                );
-            }
-            p.rect_filled(active_rect, 1.75, active_col);
+            p.rect_filled(active_rect, 2.0, active_col);
         }
 
         let active_interact = enabled && (resp.hovered() || resp.dragged());
-        let r = if active_interact { 6.5 } else { 5.5 };
-        if active_interact {
-            p.circle_filled(
-                Pos2::new(knob_x, cy),
-                r + 3.0,
-                Color32::from_rgba_unmultiplied(44, 224, 127, 45),
-            );
-        }
-        p.circle(
+        let r = if active_interact { 7.0 } else { 6.0 };
+        p.circle_filled(
             Pos2::new(knob_x, cy),
             r,
             if enabled {
-                Color32::from_rgb(248, 250, 252)
+                Color32::WHITE
             } else {
-                Color32::from_rgb(142, 146, 154)
+                Color32::from_rgb(110, 110, 118)
             },
-            Stroke::new(1.8_f32, active_col),
         );
 
         let val_text = if step >= 1.0 && suffix.is_empty() {
