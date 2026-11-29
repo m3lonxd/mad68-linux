@@ -569,3 +569,91 @@ impl Reply {
         self.raw[0..3] == DATA_REPORTING_PREFIX
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packet_builders_enforce_exact_payload_and_chunk_limits() {
+        let max_p = vec![0xAB; MAX_PAYLOAD];
+        let pkt = build(Cmd::CustomGetValue, &max_p).unwrap();
+        assert_eq!(pkt[0], Cmd::CustomGetValue as u8);
+        assert_eq!(&pkt[PAYLOAD_OFFSET..], max_p.as_slice());
+
+        let over_p = vec![0xAB; MAX_PAYLOAD + 1];
+        assert!(build(Cmd::CustomGetValue, &over_p).is_err());
+
+        let max_vendor = MAX_PAYLOAD - 2;
+        let vp = vec![0x55; max_vendor];
+        let vpkt = build_vendor(Cmd::SetKeyboardValue, Vendor::LightInfo, &vp).unwrap();
+        assert_eq!(vpkt[1], CUSTOM_CHANNEL);
+        assert_eq!(vpkt[2], Vendor::LightInfo as u8);
+        assert_eq!(&vpkt[3..], vp.as_slice());
+
+        let over_vendor = vec![0x55; max_vendor + 1];
+        assert!(build_vendor(Cmd::SetKeyboardValue, Vendor::LightInfo, &over_vendor).is_err());
+    }
+
+    #[test]
+    fn buffer_read_and_write_framing_boundaries() {
+        let r_ok = build_buffer_read(Cmd::DynamicKeymapGetBuffer, 0x0123, MAX_BUFFER_CHUNK as u8).unwrap();
+        assert_eq!(r_ok[0], Cmd::DynamicKeymapGetBuffer as u8);
+        assert_eq!(&r_ok[1..4], &[0x01, 0x23, MAX_BUFFER_CHUNK as u8]);
+        assert!(build_buffer_read(Cmd::DynamicKeymapGetBuffer, 0, (MAX_BUFFER_CHUNK + 1) as u8).is_err());
+
+        let data = vec![0x7E; MAX_BUFFER_CHUNK];
+        let w_ok = build_buffer_write(Cmd::DynamicKeymapMacroSetBuffer, 0x0204, &data).unwrap();
+        assert_eq!(w_ok[0], Cmd::DynamicKeymapMacroSetBuffer as u8);
+        assert_eq!(&w_ok[1..4], &[0x02, 0x04, MAX_BUFFER_CHUNK as u8]);
+        assert_eq!(&w_ok[4..], data.as_slice());
+
+        let too_long = vec![0x7E; MAX_BUFFER_CHUNK + 1];
+        assert!(build_buffer_write(Cmd::DynamicKeymapMacroSetBuffer, 0, &too_long).is_err());
+    }
+
+    #[test]
+    fn reply_clamps_oversized_buffer_length_and_detects_flags() {
+        let mut raw = [0u8; REPORT_SIZE];
+        raw[0] = Cmd::DynamicKeymapGetBuffer as u8;
+        raw[PAYLOAD_OFFSET + 2] = 255; // exceeds available 28 bytes
+        raw[PAYLOAD_OFFSET + BUFFER_HEADER] = 0xAA;
+        raw[REPORT_SIZE - 1] = 0xBB;
+        let reply = Reply { raw };
+        let sliced = reply.buffer_data();
+        assert_eq!(sliced.len(), MAX_BUFFER_CHUNK);
+        assert_eq!(sliced[0], 0xAA);
+        assert_eq!(sliced[MAX_BUFFER_CHUNK - 1], 0xBB);
+        assert!(!reply.is_unhandled());
+        assert!(!reply.is_data_reporting());
+
+        let mut unhandled = [0u8; REPORT_SIZE];
+        unhandled[0] = Cmd::Unhandled as u8;
+        assert!(Reply { raw: unhandled }.is_unhandled());
+
+        let mut reporting = [0u8; REPORT_SIZE];
+        reporting[0..3].copy_from_slice(&DATA_REPORTING_PREFIX);
+        assert!(Reply { raw: reporting }.is_data_reporting());
+    }
+
+    #[test]
+    fn rgb_and_travel_edge_cases_avoid_nan_and_overflow() {
+        assert_eq!(decode_rgb([12, 34, 56], [0.0, 0.0, 0.0]), [12, 34, 56]);
+        assert_eq!(encode_rgb(200, 200, 200, [2.0, 1.0, 0.5]), [255, 200, 100]);
+        assert_eq!(mm_to_travel(-5.0), 0);
+        assert_eq!(mm_to_travel(10_000.0), TRAVEL_MAX_RAW);
+        assert_eq!(keymap_offset(2, 3, 4, 5, 15), ((2 * 5 + 3) * 15 + 4) * 2);
+    }
+
+    #[test]
+    fn enum_parsers_handle_unknown_bytes_safely() {
+        assert_eq!(Cmd::from_u8(0xFF), Some(Cmd::Unhandled));
+        assert_eq!(Cmd::from_u8(0x99), None);
+        assert_eq!(Vendor::from_u8(0x41), Some(Vendor::LightInfo));
+        assert_eq!(Vendor::from_u8(0xEE), None);
+        assert_eq!(AdvancedKeyMode::from_u8(0x02), AdvancedKeyMode::Socd);
+        assert_eq!(AdvancedKeyMode::from_u8(0x7F), AdvancedKeyMode::None);
+        assert_eq!(MacroAction::from_u8(0x07), Some(MacroAction::VialMacroExtUp));
+        assert_eq!(MacroAction::from_u8(0x00), None);
+    }
+}

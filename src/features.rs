@@ -378,4 +378,84 @@ mod tests {
         assert_eq!(encode_delay(65025), [255, 255]);
         assert_eq!(decode_delay(255, 255), 65024);
     }
+
+    #[test]
+    fn split_and_join_macro_buffer_edge_cases() {
+        // Exact capacity fit succeeds without padding; +1 byte fails cleanly.
+        let slots = vec![Vec::new(), b"abc".to_vec(), vec![0x01, 0x01, 0x04]];
+        // Bytes needed: 1 (empty+NUL) + 4 ("abc"+NUL) + 4 (3 bytes+NUL) = 9
+        let exact = join_macro_buffer(&slots, 9).unwrap();
+        assert_eq!(exact, vec![0, b'a', b'b', b'c', 0, 1, 1, 4, 0]);
+        assert_eq!(split_macro_buffer(&exact, 3), slots);
+        assert!(join_macro_buffer(&slots, 8).is_err());
+
+        // Missing final terminator, shorter buffer than requested count, empty, and count=0.
+        assert_eq!(
+            split_macro_buffer(b"one\0two", 4),
+            vec![b"one".to_vec(), b"two".to_vec(), Vec::new(), Vec::new()]
+        );
+        assert_eq!(split_macro_buffer(&[], 2), vec![Vec::<u8>::new(), Vec::new()]);
+        assert!(split_macro_buffer(b"abc\0", 0).is_empty());
+    }
+
+    #[test]
+    fn encode_and_decode_macro_validate_inputs_and_truncated_escapes() {
+        for bad_text in ["a\0b", "a\x01b", "ğ"] {
+            let step = MacroStep {
+                kind: "text".into(),
+                text: bad_text.into(),
+                keycode: 0,
+                delay_ms: 0,
+            };
+            assert!(encode_macro(&[step]).is_err(), "expected error for {bad_text:?}");
+        }
+
+        let bad_kind = MacroStep { kind: "bogus".into(), text: String::new(), keycode: 0, delay_ms: 0 };
+        assert!(encode_macro(&[bad_kind]).is_err());
+
+        // 8-bit vs 16-bit extended down/up/tap keycodes round-trip cleanly.
+        let steps = vec![
+            MacroStep { kind: "down".into(), text: String::new(), keycode: 0x00E1, delay_ms: 0 },
+            MacroStep { kind: "up".into(), text: String::new(), keycode: 0x5221, delay_ms: 0 },
+            MacroStep { kind: "down".into(), text: String::new(), keycode: 0x7701, delay_ms: 0 },
+        ];
+        let encoded = encode_macro(&steps).unwrap();
+        assert_eq!(decode_macro(&encoded), steps);
+
+        // Truncated escape frames and unknown action bytes must not panic.
+        assert!(decode_macro(&[MACRO_ESCAPE]).is_empty());
+        assert!(decode_macro(&[MACRO_ESCAPE, MacroAction::SsTapCode as u8]).is_empty());
+        assert_eq!(
+            decode_macro(&[MACRO_ESCAPE, MacroAction::SsDelayCode as u8, b'z']),
+            vec![MacroStep { kind: "text".into(), text: "z".into(), keycode: 0, delay_ms: 0 }]
+        );
+        assert_eq!(
+            decode_macro(&[MACRO_ESCAPE, MacroAction::VialMacroExtTap as u8, b'y']),
+            vec![MacroStep { kind: "text".into(), text: "y".into(), keycode: 0, delay_ms: 0 }]
+        );
+        assert_eq!(
+            decode_macro(&[MACRO_ESCAPE, 0xFE, b'x']),
+            vec![MacroStep { kind: "text".into(), text: "x".into(), keycode: 0, delay_ms: 0 }]
+        );
+    }
+
+    #[test]
+    fn dks_roundtrip_and_short_slice_safety() {
+        let dks = Dks {
+            index: 3,
+            actions: [
+                DksAction { status: 0x03FF, keycode: 0x0004 },
+                DksAction { status: 0x0005, keycode: 0x5220 },
+                DksAction { status: 0, keycode: 0 },
+                DksAction { status: 0x0201, keycode: 0x002C },
+            ],
+        };
+        let bytes = dks.to_bytes();
+        assert_eq!(Dks::from_bytes(3, &bytes), dks);
+
+        // Fewer than 16 bytes decodes only complete 4-byte action slots.
+        let partial = Dks::from_bytes(1, &bytes[..6]);
+        assert_eq!(partial.actions[0], dks.actions[0]);
+        assert_eq!(partial.actions[1], DksAction::default());
+    }
 }
