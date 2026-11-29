@@ -5,6 +5,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RULES_SRC="${SCRIPT_DIR}/68-mad68he.rules"
 RULES_DST="/etc/udev/rules.d/68-mad68he.rules"
 
+if [[ ! -r "$RULES_SRC" ]]; then
+  echo "Hata: udev kural dosyasi okunamiyor: $RULES_SRC" >&2
+  exit 1
+fi
+
 if [[ $EUID -ne 0 ]]; then
     echo "udev kuralı kurulumu root yetkisi gerektirir. sudo ile çalıştırın:"
     echo "  sudo $0"
