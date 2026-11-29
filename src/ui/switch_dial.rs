@@ -391,3 +391,23 @@ fn calm_studio_button(ui: &mut Ui, text: &str, min_w: f32) -> bool {
     )
     .clicked()
 }
+
+#[cfg(test)]
+mod extra_switch_dial_tests {
+    use super::*;
+
+    #[test]
+    fn switch_performance_default_values_are_bounded() {
+        let st = SwitchPerformanceState::default();
+        assert!(st.act_mm > 0.0 && st.act_mm <= 3.5);
+        assert!(st.rt_press_mm >= 0.0 && st.rt_release_mm >= 0.0);
+        assert!(st.dead_top_mm >= 0.0 && st.dead_bottom_mm >= 0.0);
+        let act = PerfAction::ApplyPreset {
+            act_mm: st.act_mm,
+            rt_on: st.rt_enabled,
+            press_mm: st.rt_press_mm,
+            release_mm: st.rt_release_mm,
+        };
+        assert!(matches!(act, PerfAction::ApplyPreset { .. }));
+    }
+}
