@@ -461,3 +461,18 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod extra_keycodes_tests {
+    use super::*;
+
+    #[test]
+    fn decode_keymap_single_key_big_endian_and_short_pad() {
+        let map = decode_keymap(&[0x00, 0x04, 0x00, 0x28], 0, 1, 2);
+        assert_eq!(map, vec![vec![0x0004, 0x0028]]);
+        assert_eq!(label(map[0][0]), "A");
+        assert_eq!(label(map[0][1]), "Enter");
+        assert!(!basic_key_options().is_empty());
+        assert!(!picker_categories().is_empty());
+    }
+}
