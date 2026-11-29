@@ -565,3 +565,18 @@ pub fn draw_arrow_glyph(p: &egui::Painter, center: Pos2, size: f32, dir: char, c
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod extra_theme_tests {
+    use super::*;
+
+    #[test]
+    fn palette_surface_hierarchy_and_accent_contrast() {
+        assert!(BG_SURFACE.r() < BG_CARD.r());
+        assert!(BG_CARD.r() < BG_CARD_ALT.r());
+        assert!(BG_CARD_ALT.r() < BG_CARD_HOVER.r());
+        assert!(ACCENT_MINT.g() > ACCENT_MINT.r() && ACCENT_MINT.g() > ACCENT_MINT.b());
+        assert!(TEXT_PRIMARY.r() > TEXT_SECONDARY.r());
+        assert!(TEXT_SECONDARY.r() > TEXT_MUTED.r());
+    }
+}
