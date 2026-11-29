@@ -459,3 +459,22 @@ mod tests {
         assert_eq!(partial.actions[1], DksAction::default());
     }
 }
+
+#[cfg(test)]
+mod extra_features_tests {
+    use super::*;
+
+    #[test]
+    fn dks_action_and_macro_buffer_join_split_roundtrip() {
+        let act = DksAction { status: 0x0102, keycode: 0x0004 };
+        let b = act.to_bytes();
+        assert_eq!(DksAction::from_bytes(&b), act);
+
+        let parts = vec![vec![0x11, 0x12], vec![0x21]];
+        let joined = join_macro_buffer(&parts, 10).unwrap();
+        assert_eq!(joined.len(), 10);
+        let split = split_macro_buffer(&joined, 2);
+        assert_eq!(split, parts);
+        assert!(join_macro_buffer(&parts, 2).is_err());
+    }
+}
