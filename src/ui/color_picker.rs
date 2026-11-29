@@ -519,3 +519,21 @@ mod tests {
         assert_eq!(r.iter().filter(|c| **c == [15, 0, 0]).count(), 1);
     }
 }
+
+#[cfg(test)]
+mod extra_color_picker_tests {
+    use super::*;
+
+    #[test]
+    fn preset_colours_all_roundtrip_via_hex_and_hsv() {
+        assert_eq!(PRESET_COLOURS.len(), 10);
+        for rgb in PRESET_COLOURS {
+            let hex = format_hex(rgb);
+            assert_eq!(parse_hex(&hex), Some(rgb));
+            let back = hsv_to_rgb(rgb_to_hsv(rgb));
+            for i in 0..3 {
+                assert!((rgb[i] as i16 - back[i] as i16).abs() <= 1);
+            }
+        }
+    }
+}
