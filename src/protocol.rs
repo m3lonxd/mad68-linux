@@ -657,3 +657,29 @@ mod tests {
         assert_eq!(MacroAction::from_u8(0x00), None);
     }
 }
+
+#[cfg(test)]
+mod extra_protocol_tests {
+    use super::*;
+
+    #[test]
+    fn hw_brightness_and_boost_respect_overdrive_ceiling() {
+        assert_eq!(hw_brightness(100.0, false), 100);
+        assert_eq!(hw_brightness(500.0, false), BRIGHTNESS_MAX);
+        assert_eq!(hw_brightness(500.0, true), BRIGHTNESS_OVERDRIVE_MAX);
+        assert!((ui_brightness_from_hw(BRIGHTNESS_MAX) - BRIGHTNESS_MAX as f32).abs() < 1.0);
+        assert_eq!(boost_rgb([100, 150, 200], 100.0), [100, 150, 200]);
+        assert!(boost_rgb([100, 100, 100], 500.0)[0] > 200);
+    }
+
+    #[test]
+    fn bulk_write_rejects_oversized_payload_and_travel_roundtrips() {
+        let tb = travel_bytes(1.75);
+        assert!((travel_from_bytes(tb[0], tb[1]) - 1.75).abs() < 0.02);
+        let too_big = vec![0u8; MAX_BULK_WRITE_DATA + 1];
+        assert!(build_bulk_write(Vendor::OneTogTh, 0, 1, &too_big, FlashOp::Write).is_err());
+        let ok = build(Cmd::GetProtocolVersion, &[1, 2]).unwrap();
+        let rep = Reply { raw: ok };
+        assert_eq!(rep.command_id(), Cmd::GetProtocolVersion as u8);
+    }
+}
