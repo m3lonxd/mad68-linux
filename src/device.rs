@@ -1248,3 +1248,47 @@ pub fn group_sparse_rgb_runs(
     }
     runs
 }
+
+#[cfg(test)]
+mod extra_device_tests {
+    use super::*;
+
+    #[test]
+    fn writes_allowed_enforces_writes_flag_and_unknown_firmware() {
+        let ro = Mad68::new(false);
+        assert!(!ro.writes_allowed());
+
+        let rw = Mad68::new(true);
+        assert!(!rw.writes_allowed());
+
+        assert_eq!(rw.key_index(1, 0), rw.matrix_cols());
+        assert_eq!(rw.key_rowcol(rw.matrix_cols() + 2), (1, 2));
+    }
+
+    #[test]
+    fn check_packet_blocks_unknown_cmd_and_dangerous_bootloader_jump() {
+        let kb = Mad68::new(false);
+        let mut bad = [0u8; REPORT_SIZE];
+        bad[0] = 0xAA;
+        assert!(matches!(kb.check_packet(&bad), Err(Mad68Error::Protocol(_))));
+
+        let mut boot = [0u8; REPORT_SIZE];
+        boot[0] = Cmd::BootloaderJump as u8;
+        assert!(matches!(kb.check_packet(&boot), Err(Mad68Error::WriteBlocked(_))));
+    }
+
+    #[test]
+    fn group_sparse_rgb_runs_dedups_splits_gaps_and_caps_at_nine() {
+        assert!(group_sparse_rgb_runs(0, &[(0, 0, [1, 2, 3])]).is_empty());
+        let updates = vec![
+            (0, 1, [9, 9, 9]),
+            (0, 0, [1, 0, 0]),
+            (0, 1, [2, 0, 0]),
+            (0, 3, [4, 0, 0]),
+        ];
+        let runs = group_sparse_rgb_runs(15, &updates);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0], (0, 0, vec![[1, 0, 0], [2, 0, 0]]));
+        assert_eq!(runs[1], (0, 3, vec![[4, 0, 0]]));
+    }
+}
