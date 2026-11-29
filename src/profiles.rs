@@ -265,14 +265,38 @@ pub fn capture_from_state(name: &str, state: &BoardState) -> Result<ProfileDoc, 
     })
 }
 
+fn map_matrix_slice<T: Copy>(
+    src: &[T],
+    src_rows: usize,
+    src_cols: usize,
+    dst_rows: usize,
+    dst_cols: usize,
+    default: T,
+) -> Vec<T> {
+    let mut out = Vec::with_capacity(dst_rows * dst_cols);
+    for r in 0..dst_rows {
+        for c in 0..dst_cols {
+            let val = if r < src_rows && c < src_cols && src_cols > 0 {
+                src.get(r * src_cols + c).copied().unwrap_or(default)
+            } else {
+                default
+            };
+            out.push(val);
+        }
+    }
+    out
+}
+
 pub fn apply_profile_to_device(
     kb: &Mad68,
     doc: &ProfileDoc,
     commit_flash: bool,
 ) -> Result<(), Mad68Error> {
     let flash_op = if commit_flash { FlashOp::EraseAndWrite } else { FlashOp::Normal };
-    let total = kb.total_keys();
+    let rows = kb.matrix_rows();
     let cols = kb.matrix_cols();
+    let src_rows = if doc.rows > 0 { doc.rows } else { rows };
+    let src_cols = if doc.cols > 0 { doc.cols } else { cols };
     let clamp_travel = |v: f32, default: f32, min_mm: f32| -> f32 {
         if v.is_finite() {
             v.clamp(min_mm, FULL_TRAVEL_MM)
@@ -282,58 +306,54 @@ pub fn apply_profile_to_device(
     };
 
     if !doc.actuation.is_empty() {
-        let vals: Vec<f32> = (0..total)
-            .map(|i| clamp_travel(doc.actuation.get(i).copied().unwrap_or(2.0), 2.0, 0.01))
+        let vals: Vec<f32> = map_matrix_slice(&doc.actuation, src_rows, src_cols, rows, cols, 2.0)
+            .into_iter()
+            .map(|v| clamp_travel(v, 2.0, 0.01))
             .collect();
         kb.write_actuation_bulk(&vals, flash_op)?;
     }
 
     if !doc.rapid_trigger.is_empty() {
-        let specs: Vec<RapidTrigger> = (0..total)
-            .map(|i| {
-                let r = (i / cols) as u8;
-                let c = (i % cols) as u8;
-                if let Some(rt) = doc.rapid_trigger.get(i) {
-                    RapidTrigger {
-                        row: r,
-                        col: c,
-                        enabled: rt.enabled,
-                        release_mm: clamp_travel(rt.release_mm, 0.30, 0.01),
-                        press_mm: clamp_travel(rt.press_mm, 0.30, 0.01),
-                    }
-                } else {
-                    RapidTrigger { row: r, col: c, enabled: false, release_mm: 0.30, press_mm: 0.30 }
-                }
-            })
-            .collect();
+        let default_rt =
+            RapidTrigger { row: 0, col: 0, enabled: false, release_mm: 0.30, press_mm: 0.30 };
+        let specs: Vec<RapidTrigger> =
+            map_matrix_slice(&doc.rapid_trigger, src_rows, src_cols, rows, cols, default_rt)
+                .into_iter()
+                .enumerate()
+                .map(|(i, rt)| RapidTrigger {
+                    row: (i / cols) as u8,
+                    col: (i % cols) as u8,
+                    enabled: rt.enabled,
+                    release_mm: clamp_travel(rt.release_mm, 0.30, 0.01),
+                    press_mm: clamp_travel(rt.press_mm, 0.30, 0.01),
+                })
+                .collect();
         kb.write_rapid_trigger_bulk(&specs, flash_op)?;
     }
 
     if !doc.key_colors.is_empty() {
-        let cols_vec: Vec<[u8; 3]> = (0..total)
-            .map(|i| doc.key_colors.get(i).copied().unwrap_or([0, 0, 0]))
-            .collect();
-        let _ = kb.write_all_key_colors(&cols_vec);
+        let cols_vec = map_matrix_slice(&doc.key_colors, src_rows, src_cols, rows, cols, [0, 0, 0]);
+        kb.write_all_key_colors(&cols_vec)?;
     }
 
     if let Some(mut light) = doc.light {
         light.brightness = light.brightness.min(BRIGHTNESS_MAX);
-        let _ = kb.write_light_info(light);
+        kb.write_light_info(light)?;
     }
     if let Some(mut box_l) = doc.box_light {
         box_l.brightness = box_l.brightness.min(BRIGHTNESS_MAX);
-        let _ = kb.write_box_light(box_l);
+        kb.write_box_light(box_l)?;
     }
     if let Some(mut db) = doc.dead_band {
         db.top_mm = clamp_travel(db.top_mm, 0.0, 0.0);
         db.bottom_mm = clamp_travel(db.bottom_mm, 0.0, 0.0);
-        let _ = kb.write_dead_band(db);
+        kb.write_dead_band(db)?;
     }
     if let Some(feat) = doc.feature {
-        let _ = kb.write_feature(feat);
+        kb.write_feature(feat)?;
     }
-    let _ = kb.write_game_mode(doc.game_mode);
-    let _ = kb.write_bottom_optimize(doc.bottom_optimize);
+    kb.write_game_mode(doc.game_mode)?;
+    kb.write_bottom_optimize(doc.bottom_optimize)?;
 
     if doc.layers.len() == kb.spec.layers {
         let want_bytes = keymap_size(kb.matrix_rows(), kb.matrix_cols(), kb.spec.layers);
@@ -358,24 +378,42 @@ pub fn apply_profile_to_device(
             }
         }
         if valid && buf.len() == want_bytes {
-            let _ = kb.write_keymap(&buf);
+            kb.write_keymap(&buf)?;
         }
     }
 
     for ak in &doc.advanced_keys {
-        let _ = kb.write_advanced_key(ak);
+        kb.write_advanced_key(ak)?;
     }
     for td in &doc.tap_dance {
-        let _ = kb.write_tap_dance(*td);
+        kb.write_tap_dance(*td)?;
     }
     for d in &doc.dks {
-        let _ = kb.write_dks(d);
+        kb.write_dks(d)?;
     }
     if !doc.macros.is_empty() {
-        let _ = kb.write_macro_steps(&doc.macros, true);
+        kb.write_macro_steps(&doc.macros, true)?;
     }
     if commit_flash {
-        let _ = kb.save_lighting();
+        kb.save_lighting()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_matrix_slice;
+
+    #[test]
+    fn map_matrix_slice_preserves_row_col_coordinates_across_widths() {
+        let mut src = vec![0.0_f32; 5 * 14];
+        // (row 0, col 13) and (row 1, col 0) in a 5x14 profile
+        src[13] = 1.1;
+        src[14] = 2.2;
+        let dst = map_matrix_slice(&src, 5, 14, 5, 15, 2.0);
+        assert_eq!(dst.len(), 75);
+        assert_eq!(dst[13], 1.1);
+        assert_eq!(dst[14], 2.0, "extra column 14 in row 0 should use default");
+        assert_eq!(dst[15], 2.2, "(row 1, col 0) should land at dst[1 * 15 + 0]");
+    }
 }
