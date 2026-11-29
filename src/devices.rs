@@ -89,3 +89,109 @@ pub fn describe(product_id: u16) -> BoardSpec {
 pub fn is_bootloader_pid(product_id: u16) -> bool {
     BOARDS.iter().any(|b| b.bootloader_id == product_id)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn lookup_finds_known_and_rejects_unknown_pids() {
+        let b = lookup(0x1058).expect("default board must exist");
+        assert_eq!(b.name, "MAD68 HE RGB");
+        assert_eq!(lookup(0x1053).unwrap().name, "MAD60 HE");
+        assert_eq!(lookup(0x107D).unwrap().name, "MAD Smart");
+        assert!(lookup(0x0000).is_none());
+        assert!(lookup(0xFFFF).is_none());
+    }
+
+    #[test]
+    fn default_board_is_in_catalog_and_verified() {
+        assert_eq!(DEFAULT_BOARD.product_id, 0x1058);
+        assert!(DEFAULT_BOARD.verified);
+        assert!(BOARDS.iter().any(|b| b.product_id == DEFAULT_BOARD.product_id));
+        assert_eq!(DEFAULT_BOARD.total_keys(), 75);
+    }
+
+    #[test]
+    fn product_ids_are_unique() {
+        let mut seen = HashSet::new();
+        for b in BOARDS {
+            assert!(seen.insert(b.product_id), "duplicate PID {:#06x}", b.product_id);
+        }
+    }
+
+    #[test]
+    fn bootloader_ids_are_unique_nonzero_and_distinct_from_pids() {
+        let pids: HashSet<u16> = BOARDS.iter().map(|b| b.product_id).collect();
+        let mut seen = HashSet::new();
+        for b in BOARDS {
+            assert_ne!(b.bootloader_id, 0, "{} has no bootloader id", b.name);
+            assert!(seen.insert(b.bootloader_id), "duplicate bootloader {:#06x}", b.bootloader_id);
+            assert!(!pids.contains(&b.bootloader_id), "bootloader id collides with PID: {:#06x}", b.bootloader_id);
+        }
+    }
+
+    #[test]
+    fn matrix_dimensions_and_layers_are_sane() {
+        for b in BOARDS {
+            assert!(b.rows > 0 && b.cols > 0, "{} has empty matrix", b.name);
+            assert!(b.rows <= 8 && b.cols <= 16, "{} matrix out of range", b.name);
+            assert_eq!(b.layers, 4, "{} layer count", b.name);
+            assert_eq!(b.total_keys(), b.rows * b.cols);
+        }
+    }
+
+    #[test]
+    fn form_factor_follows_column_count() {
+        assert_eq!(lookup(0x107D).unwrap().form_factor(), "macropad");
+        assert_eq!(lookup(0x1053).unwrap().form_factor(), "60");
+        assert_eq!(DEFAULT_BOARD.form_factor(), "65");
+        let edge = |cols| BoardSpec { cols, ..DEFAULT_BOARD }.form_factor();
+        assert_eq!(edge(8), "macropad");
+        assert_eq!(edge(9), "60");
+        assert_eq!(edge(14), "60");
+        assert_eq!(edge(15), "65");
+    }
+
+    #[test]
+    fn family_dimensions_match_names() {
+        for b in BOARDS {
+            if b.name.starts_with("MAD60") || b.name.starts_with("MAD63") {
+                assert_eq!((b.rows, b.cols), (5, 14), "{}", b.name);
+            }
+            if b.name.starts_with("MAD68") || b.name.starts_with("FIRE68") {
+                assert_eq!((b.rows, b.cols), (5, 15), "{}", b.name);
+            }
+        }
+    }
+
+    #[test]
+    fn describe_returns_catalog_entry_or_safe_fallback() {
+        let known = describe(0x1058);
+        assert_eq!(known.name, "MAD68 HE RGB");
+        assert!(known.verified);
+
+        let unknown = describe(0xBEEF);
+        assert_eq!(unknown.product_id, 0xBEEF);
+        assert_eq!(unknown.rows, DEFAULT_BOARD.rows);
+        assert_eq!(unknown.cols, DEFAULT_BOARD.cols);
+        assert_eq!(unknown.layers, DEFAULT_BOARD.layers);
+        assert_eq!(unknown.bootloader_id, 0);
+        assert!(!unknown.verified);
+    }
+
+    #[test]
+    fn bootloader_pid_detection() {
+        assert!(is_bootloader_pid(0x2024)); // MAD68 HE RGB bootloader
+        assert!(is_bootloader_pid(0x2035)); // MAD Smart bootloader
+        assert!(!is_bootloader_pid(0x1058)); // application PID
+        assert!(!is_bootloader_pid(0));
+    }
+
+    #[test]
+    fn vendor_id_constant() {
+        assert_eq!(VENDOR_ID, 0x373B);
+    }
+}
