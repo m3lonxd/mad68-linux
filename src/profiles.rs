@@ -460,3 +460,22 @@ mod tests {
         assert!(parse_profile_json("{not valid json").is_err());
     }
 }
+
+#[cfg(test)]
+mod extra_profiles_tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_name_trims_dots_limits_length_and_rejects_empty() {
+        assert_eq!(sanitize_name("..my..prof!! ").unwrap(), "my.prof");
+        assert!(sanitize_name("...   ").is_err());
+        let long = "a".repeat(100);
+        assert_eq!(sanitize_name(&long).unwrap().chars().count(), 64);
+    }
+
+    #[test]
+    fn parse_profile_json_strips_utf8_bom_and_defaults() {
+        let doc = parse_profile_json("\u{feff}{\"name\":\"bom\"}").unwrap();
+        assert_eq!(doc.name, "bom");
+    }
+}
