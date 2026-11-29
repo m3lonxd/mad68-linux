@@ -464,14 +464,20 @@ fn handle_cmd(
         }
         WorkerCmd::SetTapDance(td) => {
             kb.write_tap_dance(td).map_err(|e| e.to_string())?;
+            let st = kb.read_full_state();
+            emit(ev_tx, ctx_arc, WorkerEvent::StateLoaded(Box::new(st)));
             emit(ev_tx, ctx_arc, WorkerEvent::CommandOk(format!("Tap Dance #{} kaydedildi", td.index)));
         }
         WorkerCmd::SetDks(dks) => {
             kb.write_dks(&dks).map_err(|e| e.to_string())?;
+            let st = kb.read_full_state();
+            emit(ev_tx, ctx_arc, WorkerEvent::StateLoaded(Box::new(st)));
             emit(ev_tx, ctx_arc, WorkerEvent::CommandOk(format!("DKS #{} kaydedildi", dks.index)));
         }
         WorkerCmd::SetMacroSlot { slot, steps } => {
             kb.write_macro_slot(slot, &steps).map_err(|e| e.to_string())?;
+            let st = kb.read_full_state();
+            emit(ev_tx, ctx_arc, WorkerEvent::StateLoaded(Box::new(st)));
             emit(ev_tx, ctx_arc, WorkerEvent::CommandOk(format!("Makro M{slot} kaydedildi")));
         }
         WorkerCmd::SetFeature(f) => {
