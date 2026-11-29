@@ -212,3 +212,75 @@ pub fn picker_categories() -> Vec<(&'static str, Vec<(String, u16)>)> {
         ("Özel", special),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn label_covers_boundaries_and_hex_fallbacks() {
+        assert_eq!(label(0x0000), "----");
+        assert_eq!(label(0x0001), "XXXX");
+        assert_eq!(label(0x0004), "A");
+        assert_eq!(label(0x001D), "Z");
+        assert_eq!(label(0x001E), "1");
+        assert_eq!(label(0x0027), "0");
+        assert_eq!(label(0x003A), "F1");
+        assert_eq!(label(0x0045), "F12");
+        assert_eq!(label(0x0068), "F13");
+        assert_eq!(label(0x0073), "F24");
+        assert_eq!(label(0x00E0), "LCtl");
+        assert_eq!(label(0x00E7), "RWin");
+        assert_eq!(label(0x7800), "RGB+");
+        assert_eq!(label(0x7804), "RGB Hız-");
+
+        assert_eq!(label(0x5200), "TO(0)");
+        assert_eq!(label(0x521F), "TO(31)");
+        assert_eq!(label(0x5223), "MO(3)");
+        assert_eq!(label(0x5242), "DF(2)");
+        assert_eq!(label(0x527F), "TG(31)");
+        assert_eq!(label(0x529F), "OSL(31)");
+        assert_eq!(label(0x52A0), "0x52A0");
+
+        assert_eq!(label(0x7700), "M0");
+        assert_eq!(label(0x770F), "M15");
+        assert_eq!(label(0x7710), "0x7710");
+
+        // Unmapped <= 0xFF uses 2-digit hex; > 0xFF uses 4-digit hex.
+        assert_eq!(label(0x0002), "0x02");
+        assert_eq!(label(0x00FF), "0xFF");
+        assert_eq!(label(0x1234), "0x1234");
+    }
+
+    #[test]
+    fn decode_keymap_handles_layer_offsets_and_truncated_buffers() {
+        let (rows, cols) = (2, 3);
+        let mut raw = vec![0u8; 2 * rows * cols * 2];
+        // Layer 1, row 1, col 2 -> byte offset ((1 * 2 + 1) * 3 + 2) * 2 = 22
+        raw[22..24].copy_from_slice(&0x5221u16.to_be_bytes());
+        let l1 = decode_keymap(&raw, 1, rows, cols);
+        assert_eq!(l1[1][2], 0x5221);
+        assert_eq!(l1[0][0], 0);
+
+        // Odd-length truncated keymap (3 bytes) decodes cell (0,0) and zero-pads trailing half-word.
+        let truncated = decode_keymap(&[0x00, 0x29, 0xAA], 0, 1, 3);
+        assert_eq!(truncated, vec![vec![0x0029, 0, 0]]);
+    }
+
+    #[test]
+    fn picker_catalogs_are_populated_and_distinct_per_category() {
+        let basic = basic_key_options();
+        assert!(!basic.is_empty());
+
+        let cats = picker_categories();
+        assert_eq!(cats.len(), 9);
+        for (name, items) in cats {
+            assert!(!items.is_empty(), "category {name} must not be empty");
+            let mut codes: Vec<u16> = items.iter().map(|(_, kc)| *kc).collect();
+            let orig_len = codes.len();
+            codes.sort_unstable();
+            codes.dedup();
+            assert_eq!(codes.len(), orig_len, "duplicate keycode in category {name}");
+        }
+    }
+}

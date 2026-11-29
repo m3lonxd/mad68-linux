@@ -402,7 +402,7 @@ pub fn apply_profile_to_device(
 
 #[cfg(test)]
 mod tests {
-    use super::map_matrix_slice;
+    use super::{map_matrix_slice, parse_profile_json, sanitize_name};
 
     #[test]
     fn map_matrix_slice_preserves_row_col_coordinates_across_widths() {
@@ -415,5 +415,48 @@ mod tests {
         assert_eq!(dst[13], 1.1);
         assert_eq!(dst[14], 2.0, "extra column 14 in row 0 should use default");
         assert_eq!(dst[15], 2.2, "(row 1, col 0) should land at dst[1 * 15 + 0]");
+    }
+
+    #[test]
+    fn map_matrix_slice_crops_and_handles_short_or_zero_width_inputs() {
+        // Shrinking 3x4 -> 2x2 keeps top-left 2x2 coordinates intact.
+        let src: Vec<u16> = (0..12).collect();
+        let cropped = map_matrix_slice(&src, 3, 4, 2, 2, 999);
+        assert_eq!(cropped, vec![0, 1, 4, 5]);
+
+        // Zero source columns and truncated buffers fall back to default safely.
+        assert_eq!(map_matrix_slice(&[1, 2], 2, 0, 2, 2, 9), vec![9, 9, 9, 9]);
+        assert_eq!(map_matrix_slice(&[7], 2, 2, 2, 2, 9), vec![7, 9, 9, 9]);
+    }
+
+    #[test]
+    fn sanitize_name_handles_dots_paths_unicode_and_length_cap() {
+        assert_eq!(sanitize_name("  .a...b.  ").unwrap(), "a.b");
+        assert_eq!(sanitize_name("Ömer_68-HE").unwrap(), "Ömer_68-HE");
+        assert_eq!(sanitize_name("foo\0\\/:*?bar").unwrap(), "foobar");
+
+        // Multi-byte UTF-8 characters truncate cleanly at 64 chars without splitting codepoints.
+        let long_tr = "ğ".repeat(80);
+        let bounded_tr = sanitize_name(&long_tr).unwrap();
+        assert_eq!(bounded_tr.chars().count(), 64);
+
+        // Trailing dot exposed by the 64-char cutoff must also be trimmed.
+        let cut_dot = format!("{}.tail", "a".repeat(63));
+        assert_eq!(sanitize_name(&cut_dot).unwrap(), "a".repeat(63));
+
+        for bad in ["\0", "...", " . . ", "\\\\//"] {
+            assert!(sanitize_name(bad).is_err(), "expected err for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn parse_profile_json_uses_defaults_and_rejects_malformed_input() {
+        let minimal = parse_profile_json(r#"{"name":"Minimal"}"#).unwrap();
+        assert_eq!(minimal.name, "Minimal");
+        assert_eq!((minimal.rows, minimal.cols, minimal.matrix_layers), (5, 15, 4));
+        assert!(minimal.actuation.is_empty());
+        assert!(minimal.macros.is_empty());
+
+        assert!(parse_profile_json("{not valid json").is_err());
     }
 }
