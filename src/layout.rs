@@ -101,7 +101,7 @@ mod tests {
                 for &(r, c, w) in row.iter() {
                     assert_eq!(r, ri, "key ({r},{c}) listed under row {ri}");
                     assert!(c < cols, "col {c} out of bounds for {cols} cols");
-                    assert!(w >= 1.0 && w <= 7.0, "implausible key width {w}");
+                    assert!((1.0..=7.0).contains(&w), "implausible key width {w}");
                     assert!(seen.insert((r, c)), "duplicate matrix position ({r},{c})");
                     if let Some(prev) = last_col {
                         assert!(c > prev, "columns not strictly increasing in row {ri}");

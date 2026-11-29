@@ -574,10 +574,7 @@ fn run_worker_loop(
         }
         // Coalesce burst slider updates: keep only the latest SetLightInfo in the batch.
         let last_light_idx = batch.iter().rposition(|c| matches!(c, WorkerCmd::SetLightInfo(_)));
-        let mut idx_in_batch = 0usize;
-        for cmd in batch {
-            let cur_i = idx_in_batch;
-            idx_in_batch += 1;
+        for (cur_i, cmd) in batch.into_iter().enumerate() {
             if matches!(cmd, WorkerCmd::SetLightInfo(_)) && last_light_idx != Some(cur_i) {
                 continue;
             }
