@@ -195,3 +195,27 @@ mod tests {
         assert_eq!(VENDOR_ID, 0x373B);
     }
 }
+
+#[cfg(test)]
+mod extra_devices_tests {
+    use super::*;
+
+    #[test]
+    fn describe_unknown_uses_verified_false_and_65_defaults() {
+        let fb = describe(0xFFFF);
+        assert_eq!(fb.form_factor(), "65");
+        assert_eq!(fb.total_keys(), 75);
+        assert_eq!(fb.rows, DEFAULT_BOARD.rows);
+        assert_eq!(fb.cols, DEFAULT_BOARD.cols);
+        assert_eq!(fb.bootloader_id, 0);
+        assert!(!fb.verified);
+        assert!(!is_bootloader_pid(0xFFFF));
+    }
+
+    #[test]
+    fn form_factor_distinguishes_60_65_and_macropad() {
+        assert_eq!(describe(0x1053).form_factor(), "60");
+        assert_eq!(describe(0x107D).form_factor(), "macropad");
+        assert!(is_bootloader_pid(DEFAULT_BOARD.bootloader_id));
+    }
+}
