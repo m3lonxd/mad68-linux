@@ -283,4 +283,181 @@ mod tests {
             assert_eq!(codes.len(), orig_len, "duplicate keycode in category {name}");
         }
     }
+
+    #[test]
+    fn label_punctuation_and_editing_keys() {
+        let expected = [
+            (0x0028, "Enter"), (0x0029, "Esc"), (0x002A, "Bspc"), (0x002B, "Tab"),
+            (0x002C, "Space"), (0x002D, "-"), (0x002E, "="), (0x002F, "["),
+            (0x0030, "]"), (0x0031, "\\"), (0x0032, "#"), (0x0033, ";"),
+            (0x0034, "'"), (0x0035, "`"), (0x0036, ","), (0x0037, "."),
+            (0x0038, "/"), (0x0039, "Caps"), (0x0046, "PrtSc"), (0x0047, "ScrLk"),
+            (0x0048, "Pause"), (0x0049, "Ins"), (0x004A, "Home"), (0x004B, "PgUp"),
+            (0x004C, "Del"), (0x004D, "End"), (0x004E, "PgDn"), (0x004F, "→"),
+            (0x0050, "←"), (0x0051, "↓"), (0x0052, "↑"), (0x0065, "Menu"),
+        ];
+        for (kc, text) in expected {
+            assert_eq!(label(kc), text, "keycode {kc:#06x}");
+        }
+    }
+
+    #[test]
+    fn label_all_modifiers() {
+        let mods = ["LCtl", "LSft", "LAlt", "LWin", "RCtl", "RSft", "RAlt", "RWin"];
+        for (i, name) in mods.iter().enumerate() {
+            assert_eq!(label(0x00E0 + i as u16), *name);
+        }
+        // Neighbours of the modifier block fall back to hex.
+        assert_eq!(label(0x00DF), "0xDF");
+        assert_eq!(label(0x00E8), "0xE8");
+    }
+
+    #[test]
+    fn label_media_and_system_keys() {
+        let expected = [
+            (0x00A5, "Power"), (0x00A6, "Sleep"), (0x00A8, "Mute"), (0x00A9, "Vol+"),
+            (0x00AA, "Vol-"), (0x00AB, "Next"), (0x00AC, "Prev"), (0x00AD, "Stop"),
+            (0x00AE, "Play"), (0x00BD, "Bri+"), (0x00BE, "Bri-"),
+        ];
+        for (kc, text) in expected {
+            assert_eq!(label(kc), text);
+        }
+        assert_eq!(label(0x00A7), "0xA7");
+    }
+
+    #[test]
+    fn label_rgb_keys() {
+        assert_eq!(label(0x7801), "RGB-");
+        assert_eq!(label(0x7802), "RGB Mod");
+        assert_eq!(label(0x7803), "RGB Hız+");
+        assert_eq!(label(0x7805), "0x7805");
+    }
+
+    #[test]
+    fn label_range_boundaries_just_outside() {
+        assert_eq!(label(0x0003), "0x03");
+        assert_eq!(label(0x001E - 1), "Z");
+        assert_eq!(label(0x0045 + 1), "PrtSc");
+        assert_eq!(label(0x0067), "0x67");
+        assert_eq!(label(0x0074), "0x74");
+        assert_eq!(label(0x51FF), "0x51FF");
+        assert_eq!(label(0x52A0), "0x52A0");
+        assert_eq!(label(0x76FF), "0x76FF");
+        assert_eq!(label(0xFFFF), "0xFFFF");
+    }
+
+    #[test]
+    fn label_layer_ranges_cover_every_variant() {
+        for n in 0..32u16 {
+            assert_eq!(label(0x5200 + n), format!("TO({n})"));
+            assert_eq!(label(0x5220 + n), format!("MO({n})"));
+            assert_eq!(label(0x5240 + n), format!("DF({n})"));
+            assert_eq!(label(0x5260 + n), format!("TG({n})"));
+            assert_eq!(label(0x5280 + n), format!("OSL({n})"));
+        }
+    }
+
+    #[test]
+    fn label_letters_and_digits_are_complete_and_sequential() {
+        for i in 0..26u16 {
+            assert_eq!(label(0x0004 + i), ((b'A' + i as u8) as char).to_string());
+        }
+        for (i, ch) in "1234567890".chars().enumerate() {
+            assert_eq!(label(0x001E + i as u16), ch.to_string());
+        }
+        for i in 0..12u16 {
+            assert_eq!(label(0x003A + i), format!("F{}", i + 1));
+            assert_eq!(label(0x0068 + i), format!("F{}", i + 13));
+        }
+    }
+
+    #[test]
+    fn label_never_empty_for_any_keycode() {
+        for kc in 0..=u16::MAX {
+            assert!(!label(kc).is_empty(), "empty label for {kc:#06x}");
+        }
+    }
+
+    #[test]
+    fn decode_keymap_zero_dimensions_and_empty_buffer() {
+        assert!(decode_keymap(&[], 0, 0, 5).is_empty());
+        assert_eq!(decode_keymap(&[1, 2, 3, 4], 0, 2, 0), vec![Vec::<u16>::new(), Vec::new()]);
+        assert_eq!(decode_keymap(&[], 0, 1, 2), vec![vec![0, 0]]);
+        // Layer entirely past the end of the buffer decodes as zeros.
+        assert_eq!(decode_keymap(&[0, 4], 3, 1, 1), vec![vec![0]]);
+    }
+
+    #[test]
+    fn decode_keymap_is_big_endian_and_row_major() {
+        let raw = [0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07];
+        let m = decode_keymap(&raw, 0, 2, 2);
+        assert_eq!(m, vec![vec![0x0004, 0x0005], vec![0x0006, 0x0007]]);
+        // Second layer of a 1x2 matrix starts at byte 4.
+        let l1 = decode_keymap(&raw, 1, 1, 2);
+        assert_eq!(l1, vec![vec![0x0006, 0x0007]]);
+        // High-byte values survive the round trip with `label`.
+        let hi = decode_keymap(&[0x52, 0x21], 0, 1, 1);
+        assert_eq!(label(hi[0][0]), "MO(1)");
+    }
+
+    #[test]
+    fn basic_options_match_label_for_every_entry() {
+        for (name, kc) in basic_key_options() {
+            if kc == 0x0000 {
+                continue;
+            }
+            let l = label(kc);
+            let name_l = name.to_lowercase();
+            let l_l = l.to_lowercase();
+            // Long-form modifier names ("LShift") start with the short label ("LSft" -> "ls").
+            assert!(
+                name == l || name_l.starts_with(&l_l[..1]),
+                "option {name:?} vs label {l:?} for {kc:#06x}"
+            );
+        }
+    }
+
+    #[test]
+    fn basic_options_have_unique_keycodes() {
+        let mut codes: Vec<u16> = basic_key_options().iter().map(|(_, k)| *k).collect();
+        let n = codes.len();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), n);
+        assert!(codes.contains(&0x0029));
+        assert!(codes.contains(&0x00E0));
+    }
+
+    #[test]
+    fn picker_categories_have_expected_names_and_sizes() {
+        let cats = picker_categories();
+        let find = |n: &str| cats.iter().find(|(name, _)| *name == n).unwrap().1.len();
+        assert_eq!(find("Harfler"), 26);
+        assert_eq!(find("Rakam & Sembol"), 21);
+        assert_eq!(find("Modifiye"), 8);
+        assert_eq!(find("Fonksiyon"), 24);
+        assert_eq!(find("Medya"), 9);
+        assert_eq!(find("Katmanlar"), 20);
+        assert_eq!(find("Makrolar"), 16);
+        assert_eq!(find("Özel"), 2);
+    }
+
+    #[test]
+    fn picker_layer_and_macro_entries_agree_with_label() {
+        for (cat, items) in picker_categories() {
+            if cat == "Katmanlar" {
+                for (name, kc) in items {
+                    assert_eq!(name, label(kc));
+                }
+            } else if cat == "Makrolar" {
+                for (name, kc) in items {
+                    assert_eq!(name, format!("Makro {}", label(kc)));
+                }
+            } else if cat == "Fonksiyon" || cat == "Harfler" {
+                for (name, kc) in items {
+                    assert_eq!(name, label(kc));
+                }
+            }
+        }
+    }
 }
