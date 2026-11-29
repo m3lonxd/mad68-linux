@@ -169,3 +169,22 @@ pub fn find_config_interface(
     Ok(iface)
 }
 
+#[cfg(test)]
+mod extra_hidraw_tests {
+    use super::*;
+
+    #[test]
+    fn parse_top_level_usage_handles_empty_via_and_report_id() {
+        assert_eq!(parse_top_level_usage(&[]), (None, None, false));
+        let via = [0x06, 0x60, 0xFF, 0x09, 0x61, 0xA1, 0x01, 0xC0];
+        assert_eq!(parse_top_level_usage(&via), (Some(0xFF60), Some(0x61), false));
+        let with_rid = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x02, 0xC0];
+        assert_eq!(parse_top_level_usage(&with_rid), (Some(0x0001), Some(0x06), true));
+    }
+
+    #[test]
+    fn hidraw_error_display_prints_message() {
+        let e = HidrawError::NotFound("no board".into());
+        assert_eq!(e.to_string(), "no board");
+    }
+}
