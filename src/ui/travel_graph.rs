@@ -389,3 +389,18 @@ fn draw_square_icon_button(
     resp.on_hover_text(tooltip);
     clicked
 }
+
+#[cfg(test)]
+mod extra_travel_graph_tests {
+    use super::*;
+
+    #[test]
+    fn travel_graph_default_push_and_clear() {
+        let mut g = TravelGraph::default();
+        assert!(!g.paused);
+        g.push_samples(&[0.5, 1.2, 2.8]);
+        g.paused = true;
+        g.clear();
+        assert!(g.paused);
+    }
+}
