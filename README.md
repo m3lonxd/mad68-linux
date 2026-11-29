@@ -160,3 +160,7 @@ cargo build --release
 ./target/release/mad68-studio --probe
 ./target/release/mad68-studio
 ```
+
+---
+
+Maintained by [m3lon (m3lonxd)](https://github.com/m3lonxd).
