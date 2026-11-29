@@ -211,3 +211,27 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod extra_layout_tests {
+    use super::*;
+
+    #[test]
+    fn layout_for_known_and_custom_dimensions() {
+        assert_eq!(layout_for(5, 15).len(), 5);
+        assert_eq!(layout_for(5, 14).len(), 5);
+        let custom = layout_for(3, 4);
+        assert_eq!(custom.len(), 3);
+        assert_eq!(custom[0].len(), 4);
+        assert_eq!(custom[2][3], (2, 3, 1.0));
+    }
+
+    #[test]
+    fn fallback_legend_covers_60_and_65_differences() {
+        assert_eq!(fallback_legend(0, 1, 15), "1");
+        assert_eq!(fallback_legend(0, 14, 15), "Del");
+        assert_eq!(fallback_legend(4, 6, 14), "Space");
+        assert_eq!(fallback_legend(4, 12, 14), "Menu");
+        assert_eq!(fallback_legend(9, 9, 15), "r9c9");
+    }
+}
