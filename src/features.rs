@@ -185,7 +185,7 @@ fn decode_delay(b1: u8, b2: u8) -> u16 {
 }
 
 fn encode_delay(ms: u16) -> [u8; 2] {
-    let clamped = (ms as u32).min(255 * 255 + 254);
+    let clamped = (ms as u32).min(254 * 255 + 254);
     [((clamped % 255) + 1) as u8, ((clamped / 255) + 1) as u8]
 }
 
@@ -361,4 +361,21 @@ pub fn join_macro_buffer(macros: &[Vec<u8>], size: usize) -> Result<Vec<u8>, Str
     }
     out.resize(size, 0);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_delay_never_overflows_to_macro_terminator() {
+        for ms in [0u16, 1, 254, 255, 300, 65024, 65025, u16::MAX] {
+            let [b1, b2] = encode_delay(ms);
+            assert_ne!(b1, MACRO_TERMINATOR, "b1 must never be 0 for ms={ms}");
+            assert_ne!(b2, MACRO_TERMINATOR, "b2 must never be 0 for ms={ms}");
+        }
+        assert_eq!(encode_delay(65024), [255, 255]);
+        assert_eq!(encode_delay(65025), [255, 255]);
+        assert_eq!(decode_delay(255, 255), 65024);
+    }
 }
